@@ -34,7 +34,23 @@ def market_quotes(request: Request, response: Response):
                     ORDER BY symbol
                 """)
                 rows = cur.fetchall()
+                cur.execute("""
+                    SELECT rate, rate_date, effective_date
+                    FROM fx_rates
+                    WHERE source='CBR' AND pair='USD/RUB'
+                      AND rate_date=(now() AT TIME ZONE 'Europe/Moscow')::date
+                      AND checked_at >= now() - interval '3 hours'
+                    LIMIT 1
+                """)
+                fx = cur.fetchone()
         return {
+            "fx": None if fx is None else {
+                "source": "CBR",
+                "pair": "USD/RUB",
+                "rate": str(fx[0]),
+                "rate_date": fx[1].isoformat(),
+                "effective_date": fx[2].isoformat(),
+            },
             "exchange": "HTX",
             "max_age_seconds": 60,
             "quotes": {
