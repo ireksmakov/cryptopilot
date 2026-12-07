@@ -1,0 +1,11 @@
+[Unit]
+Description=Update CRYPTOPILOT CBR reference rate hourly
+
+[Timer]
+OnCalendar=*-*-* *:02:00
+OnBootSec=45s
+Persistent=true
+Unit=cryptopilot-fx.service
+
+[Install]
+WantedBy=timers.target
