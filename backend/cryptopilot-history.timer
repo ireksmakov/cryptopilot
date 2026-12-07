@@ -1,0 +1,11 @@
+[Unit]
+Description=Save CRYPTOPILOT market history every 15 minutes
+
+[Timer]
+OnCalendar=*-*-* *:01,16,31,46:00
+OnBootSec=90s
+Persistent=true
+Unit=cryptopilot-history.service
+
+[Install]
+WantedBy=timers.target
