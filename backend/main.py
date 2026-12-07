@@ -31,24 +31,48 @@ def market_quotes(request: Request, response: Response,
                 with conn.cursor() as cur:
                     cur.execute("SET LOCAL statement_timeout = '5s'")
                     cur.execute("""
-                        SELECT h.observed_at, h.price, f.rate
-                        FROM market_history h
+                        WITH candles AS (
+                            SELECT closed_at AS observed_at, close_price AS price,
+                                   interval_minutes
+                            FROM market_candles
+                            WHERE exchange='HTX' AND symbol=%s
+                              AND closed_at >= now() - (%s * interval '1 day')
+                              AND closed_at <= now()
+                        ), preferred AS (
+                            SELECT observed_at, price, interval_minutes
+                            FROM candles
+                            WHERE interval_minutes=15 OR (
+                                interval_minutes=30 AND observed_at <
+                                    COALESCE((SELECT min(observed_at) FROM candles
+                                              WHERE interval_minutes=15), 'infinity'::timestamptz)
+                            )
+                        ), points AS (
+                            SELECT observed_at, price, 'candle' AS kind FROM preferred
+                            UNION ALL
+                            SELECT h.observed_at, h.price, 'snapshot' AS kind
+                            FROM market_history h
+                            WHERE h.exchange='HTX' AND h.symbol=%s
+                              AND h.bucket_at >= now() - (%s * interval '1 day') - interval '15 minutes'
+                              AND h.observed_at >= now() - (%s * interval '1 day')
+                              AND h.observed_at <= now()
+                              AND h.observed_at > COALESCE(
+                                  (SELECT max(observed_at) FROM preferred), '-infinity'::timestamptz)
+                        )
+                        SELECT p.observed_at, p.price, f.rate, p.kind
+                        FROM points p
                         LEFT JOIN fx_rates f
                           ON f.source='CBR' AND f.pair='USD/RUB'
-                         AND f.rate_date=(h.observed_at AT TIME ZONE 'Europe/Moscow')::date
-                        WHERE h.exchange='HTX' AND h.symbol=%s
-                          AND h.bucket_at >= now() - (%s * interval '1 day') - interval '15 minutes'
-                          AND h.observed_at >= now() - (%s * interval '1 day')
-                          AND h.observed_at <= now()
-                        ORDER BY h.bucket_at
+                         AND f.rate_date=(p.observed_at AT TIME ZONE 'Europe/Moscow')::date
+                        ORDER BY p.observed_at
                         LIMIT 3000
-                    """, (history_asset.lower() + "usdt", days, days))
+                    """, (history_asset.lower() + "usdt", days,
+                          history_asset.lower() + "usdt", days, days))
                     history = cur.fetchall()
             return {"exchange": "HTX", "asset": history_asset, "days": days,
-                    "interval_minutes": 15, "points": [
+                    "interval_minutes": 15, "candle_intervals": [15, 30], "points": [
                         {"date": dt.isoformat(), "price": str(price),
-                         "fx": None if rate is None else str(rate)}
-                        for dt, price, rate in history
+                         "fx": None if rate is None else str(rate), "kind": kind}
+                        for dt, price, rate, kind in history
                     ]}
         except psycopg.Error:
             raise HTTPException(503, "Market history unavailable")
