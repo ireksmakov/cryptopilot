@@ -1,5 +1,6 @@
 from fastapi import FastAPI, HTTPException, Request, Response
 import psycopg
+import re
 from state_api import router as state_router, authorize, DSN
 
 app = FastAPI(title="CRYPTOPILOT", docs_url=None, redoc_url=None, openapi_url=None)
@@ -18,9 +19,39 @@ def health():
 
 
 @app.get("/market")
-def market_quotes(request: Request, response: Response):
+def market_quotes(request: Request, response: Response,
+                  history_asset: str | None = None, days: int = 30):
     authorize(request)
     response.headers["Cache-Control"] = "no-store"
+    if history_asset is not None:
+        if not re.fullmatch(r"[A-Z0-9]{1,40}", history_asset) or days not in (1, 7, 30):
+            raise HTTPException(422, "Invalid history request")
+        try:
+            with psycopg.connect(DSN) as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SET LOCAL statement_timeout = '5s'")
+                    cur.execute("""
+                        SELECT h.observed_at, h.price, f.rate
+                        FROM market_history h
+                        LEFT JOIN fx_rates f
+                          ON f.source='CBR' AND f.pair='USD/RUB'
+                         AND f.rate_date=(h.observed_at AT TIME ZONE 'Europe/Moscow')::date
+                        WHERE h.exchange='HTX' AND h.symbol=%s
+                          AND h.bucket_at >= now() - (%s * interval '1 day') - interval '15 minutes'
+                          AND h.observed_at >= now() - (%s * interval '1 day')
+                          AND h.observed_at <= now()
+                        ORDER BY h.bucket_at
+                        LIMIT 3000
+                    """, (history_asset.lower() + "usdt", days, days))
+                    history = cur.fetchall()
+            return {"exchange": "HTX", "asset": history_asset, "days": days,
+                    "interval_minutes": 15, "points": [
+                        {"date": dt.isoformat(), "price": str(price),
+                         "fx": None if rate is None else str(rate)}
+                        for dt, price, rate in history
+                    ]}
+        except psycopg.Error:
+            raise HTTPException(503, "Market history unavailable")
     try:
         with psycopg.connect(DSN) as conn:
             with conn.cursor() as cur:
