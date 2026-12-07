@@ -16,7 +16,8 @@ router = APIRouter()
 DSN = "dbname=cryptopilot_db user=cryptopilot host=/var/run/postgresql connect_timeout=3"
 TOKEN = Path("/etc/cryptopilot/proxy-token")
 ORIGIN = "https://cryptopilot.fizmat-course.com"
-Asset = Literal["BTC", "ETH", "SOL", "GRAM", "ZRO", "S", "ARB", "USDT"]
+Asset = Annotated[str, Field(pattern=r"^[A-Z0-9]{1,40}$")]
+DEFAULT_ASSETS = {"BTC", "ETH", "SOL", "GRAM", "ZRO", "S", "ARB", "USDT"}
 Money = Annotated[Decimal, Field(ge=0, max_digits=38, decimal_places=18, allow_inf_nan=False)]
 Positive = Annotated[Decimal, Field(gt=0, max_digits=38, decimal_places=18, allow_inf_nan=False)]
 
@@ -30,13 +31,15 @@ class Trade(BaseModel):
     qty: Positive
     amount: Positive
     fee: Money = Decimal(0)
-    feeCoin: Asset | Literal["RUB"]
+    feeCoin: Asset
     fx: Positive | None = None
     note: str = Field(default="", max_length=2000)
 
     @model_validator(mode="after")
     def check_trade(self):
         datetime.fromisoformat(self.date)
+        if self.asset == "RUB":
+            raise ValueError("RUB is not a spot asset")
         if self.type == "p2p":
             if self.asset != "USDT" or self.feeCoin not in ("USDT", "RUB"):
                 raise ValueError("Invalid P2P asset or fee")
@@ -67,17 +70,19 @@ class Point(BaseModel):
 class State(BaseModel):
     model_config = ConfigDict(extra="forbid")
     currency: Literal["RUB", "USDT"]
-    targets: dict[Asset, Annotated[Decimal, Field(ge=0, le=100, allow_inf_nan=False)]]
+    targets: dict[Asset, Annotated[Decimal, Field(ge=0, le=100, allow_inf_nan=False)]] = Field(max_length=1000)
     fx: Positive | None = None
     fx24: Positive | None = None
-    quotes: dict[Asset, Quote]
+    quotes: dict[Asset, Quote] = Field(max_length=1000)
     history: list[Point] = Field(max_length=20000)
     tx: list[Trade] = Field(max_length=20000)
 
     @model_validator(mode="after")
     def check_state(self):
-        if set(self.targets) != {"BTC","ETH","SOL","GRAM","ZRO","S","ARB","USDT"}:
+        if not DEFAULT_ASSETS.issubset(self.targets):
             raise ValueError("Missing target weights")
+        if "RUB" in self.targets or "RUB" in self.quotes or any(p.asset == "RUB" for p in self.history):
+            raise ValueError("RUB is not a crypto asset")
         if abs(sum(self.targets.values()) - Decimal(100)) > Decimal("0.000001"):
             raise ValueError("Target weights must total 100")
         ids = [(t.exchange,t.id) for t in self.tx]
