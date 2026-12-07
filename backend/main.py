@@ -1,7 +1,9 @@
 from fastapi import FastAPI, HTTPException
 import psycopg
+from state_api import router as state_router
 
 app = FastAPI(title="CRYPTOPILOT", docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(state_router)
 
 @app.get("/health")
 def health():
