@@ -4,9 +4,9 @@ No network or database access.
 """
 import unittest
 from decimal import Decimal as D
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from htx_sync import assess_sale_plan, persist_plan
+from htx_sync import assess_sale_plan, persist_plan, read_opening_assets
 from htx_private import HTXError
 from state_api import Trade
 
@@ -24,12 +24,12 @@ class SaleGateTests(unittest.TestCase):
                           "0.004", "60", "1")
         self.spans = {"1": (1000, 1100), "2": (2000, 2100)}
 
-    def assess(self, rows=None, actual="0.005", verified=None, spans=None):
+    def assess(self, rows=None, actual="0.005", verified=None, spans=None, opening_assets=frozenset()):
         return assess_sale_plan(
             rows if rows is not None else [self.buy, self.sell],
             {"2"}, verified if verified is not None else {"1", "2"},
             spans if spans is not None else self.spans,
-            {"BTC": {"trade": D(actual)}})
+            {"BTC": {"trade": D(actual)}}, opening_assets=opening_assets)
 
     def test_partial_sale_with_quote_fee(self):
         rows, reviews = self.assess()
@@ -63,6 +63,31 @@ class SaleGateTests(unittest.TestCase):
         rows, reviews = self.assess(actual="0.0050000001")
         self.assertEqual(rows, [])
         self.assertTrue(any("balance reconciliation" in x for x in reviews))
+
+    def test_registered_opening_blocks_even_exact_balance(self):
+        rows, reviews = self.assess(opening_assets={"BTC"})
+        self.assertEqual(rows, [])
+        self.assertTrue(any("Staged opening balance" in x for x in reviews))
+
+    def test_other_asset_opening_does_not_block(self):
+        rows, reviews = self.assess(opening_assets={"ETH"})
+        self.assertEqual(reviews, [])
+        self.assertEqual(len(rows), 1)
+
+    def test_missing_opening_evidence_blocks_sale(self):
+        rows, reviews = self.assess(opening_assets=None)
+        self.assertEqual(rows, [])
+        self.assertTrue(any("evidence unavailable" in x for x in reviews))
+
+    def test_read_opening_assets(self):
+        cur = Mock()
+        cur.fetchall.return_value = [("BTC",), ("ETH",)]
+        self.assertEqual(read_opening_assets(cur), frozenset({"BTC", "ETH"}))
+        cur.execute.assert_called_once_with(
+            "SELECT asset FROM opening_balances WHERE exchange = %s", ("HTX",))
+        cur.execute.side_effect = RuntimeError("Unavailable")
+        with self.assertRaises(RuntimeError):
+            read_opening_assets(cur)
 
     def test_missing_verified_history_blocks_sale(self):
         rows, reviews = self.assess(verified={"2"})
