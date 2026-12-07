@@ -76,6 +76,60 @@ def local_date(value):
     return date.replace(tzinfo=MSK) if date.tzinfo is None else date.astimezone(MSK)
 
 
+def assess_sale_plan(trades, candidate_ids, verified, spans, balances):
+    """Read-only weighted-average USDT accounting for independently verified orders.
+    Exact spot balance and verified recorded history are necessary, not proof of
+    complete lifetime account history. Unknown RUB basis is never fabricated.
+    """
+    plans, reviews = [], []
+    sale_assets = {t.asset for t in trades if t.id in candidate_ids and t.type == "sell"}
+    for asset in sorted(sale_assets):
+        try:
+            rows = [t for t in trades if t.asset == asset and t.type in ("buy", "sell")]
+            require(all(t.exchange == "HTX" and t.id in verified and t.id in spans for t in rows),
+                    "Recorded history not fully verified in scan")
+            require(all(t.date == local_date(t.date).replace(tzinfo=None).isoformat(timespec="seconds")
+                        for t in rows), "Noncanonical trade timestamp")
+            rows.sort(key=lambda t: (local_date(t.date), t.id))
+            previous_end = None
+            previous_date = None
+            with localcontext() as ctx:
+                ctx.prec = 70
+                q = cost = D(0)
+                staged = []
+                for t in rows:
+                    start, end = spans[t.id]
+                    require(start <= end and (previous_end is None or start > previous_end)
+                            and t.date != previous_date, "Overlapping or ambiguous order chronology")
+                    previous_end, previous_date = end, t.date
+                    require(t.feeCoin in (asset, "USDT"), "Unsupported fee currency")
+                    if t.type == "buy":
+                        net = t.qty - (t.fee if t.feeCoin == asset else D(0))
+                        spend = t.amount + (t.fee if t.feeCoin == "USDT" else D(0))
+                        require(net > 0 and spend > 0, "Invalid purchase")
+                        q += net
+                        cost += spend
+                    else:
+                        out = t.qty + (t.fee if t.feeCoin == asset else D(0))
+                        proceeds = t.amount - (t.fee if t.feeCoin == "USDT" else D(0))
+                        require(q > 0 and D(0) < out <= q and proceeds >= 0 and cost > 0,
+                                "Sale exceeds known inventory or lacks cost basis")
+                        allocated = cost if out == q else cost * out / q
+                        q -= out
+                        cost -= allocated
+                        if t.id in candidate_ids:
+                            staged.append({"asset": asset, "id": t.id, "out": out,
+                                           "proceeds": proceeds, "cost": allocated,
+                                           "pnl": proceeds - allocated,
+                                           "remaining": q, "remaining_cost": cost})
+                actual = sum(balances.get(asset, {}).values(), D(0))
+                require(actual == q, "Exact final balance reconciliation failed")
+                plans.extend(staged)
+        except HTXError as exc:
+            reviews.append("Sale review: " + asset + " / " + str(exc))
+    return plans, reviews
+
+
 def persist_plan(revision, payload, candidates, reviews, apply=False, connect=None):
     """Atomic compare-and-swap. Never overwrite existing operations or save a partial scan."""
     if reviews:
@@ -105,7 +159,8 @@ def persist_plan(revision, payload, candidates, reviews, apply=False, connect=No
     return 0
 
 
-def preview(days, apply=False):
+def preview(days, apply=False, sales_preview=False):
+    require(not (apply and sales_preview), "Sales preview cannot write to database")
     with psycopg.connect(DSN) as conn:
         with conn.cursor() as cur:
             cur.execute("SET TRANSACTION READ ONLY")
@@ -139,6 +194,8 @@ def preview(days, apply=False):
     seen = set()
     known = 0
     candidates = []
+    verified = set()
+    spans = {}
     for asset in sorted(assets):
         try:
             rows = match_history(asset.lower() + "usdt", days)
@@ -161,6 +218,9 @@ def preview(days, apply=False):
                         known += 1
                     else:
                         candidates.append(t)
+                    verified.add(oid)
+                    spans[oid] = (min(int(f['created-at']) for f in fills),
+                                  max(int(f['created-at']) for f in fills))
                 except Exception:
                     reviews.append("Order requires review: " + asset + " / " + oid)
             print(asset + ": checked", flush=True)
@@ -193,7 +253,7 @@ def preview(days, apply=False):
                 if inventory[t.asset] < 0 and t.asset in affected:
                     reviews.append("Insufficient recorded inventory: " + t.asset)
         for t in candidates:
-            if t.type == "sell":
+            if t.type == "sell" and not sales_preview:
                 reviews.append("Sale requires historical cost-basis review: " + t.asset + " / " + t.id)
         # Validate prospective schema but do not serialize or persist anything.
         State.model_validate({**payload, "tx": payload["tx"] + [t.model_dump(mode="json") for t in candidates]})
@@ -205,6 +265,28 @@ def preview(days, apply=False):
             print(f"{asset} | recorded+plan={inventory[asset]:f} | actual={actual:f} | delta={actual-inventory[asset]:f}")
             if asset in affected and actual < inventory[asset]:
                 reviews.append("Planned inventory exceeds actual balance: " + asset)
+    if sales_preview:
+        sale_assets = {t.asset for t in candidates if t.type == "sell"}
+        plans = []
+        if sale_assets:
+            final_balances = spot_balances()
+            with localcontext() as ctx:
+                ctx.prec = 70
+                for asset in sorted(sale_assets):
+                    if sum(balances.get(asset, {}).values(), D(0)) != sum(final_balances.get(asset, {}).values(), D(0)):
+                        reviews.append("Balance changed during scan: " + asset)
+            plans, sale_reviews = assess_sale_plan(
+                [*existing.values(), *candidates], {t.id for t in candidates},
+                verified, spans, final_balances)
+            reviews.extend(sale_reviews)
+        print("===== SALE ACCOUNTING PREVIEW (USDT ONLY) =====")
+        print("New sale candidates:", sum(t.type == "sell" for t in candidates))
+        print("Calculated sales:", len(plans))
+        for row in plans:
+            print(f"{row['asset']} | {row['id']} | out={row['out']:f} | net={row['proceeds']:f} | "
+                  f"cost={row['cost']:.12f} | realized={row['pnl']:.12f} | remaining={row['remaining']:f}")
+        print("RUB cost basis: not inferred")
+        print("No sale will be saved in this mode")
     print("===== SYNCHRONIZATION PLAN =====")
     for t in candidates:
         print(f"{t.asset} | {t.type} | {t.id} | qty={t.qty:f} | USDT={t.amount:f}")
@@ -220,10 +302,12 @@ def preview(days, apply=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--days", type=int, default=7, choices=range(2, 46))
-    parser.add_argument("--apply", action="store_true", help="Save only fully verified new purchases after a clean scan")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--apply", action="store_true", help="Save only fully verified new purchases after a clean scan")
+    mode.add_argument("--sales-preview", action="store_true", help="Read-only sale accounting; never saves")
     args = parser.parse_args()
     try:
-        return preview(args.days, apply=args.apply)
+        return preview(args.days, apply=args.apply, sales_preview=args.sales_preview)
     except HTXError as exc:
         # Only messages authored locally by HTXError are printed.
         print("STOP:", str(exc))
