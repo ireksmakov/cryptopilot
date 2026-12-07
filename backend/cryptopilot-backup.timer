@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily CRYPTOPILOT PostgreSQL backup
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 UTC
+Persistent=true
+Unit=cryptopilot-backup.service
+
+[Install]
+WantedBy=timers.target
