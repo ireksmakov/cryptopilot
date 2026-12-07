@@ -68,9 +68,34 @@ def htx_balance_snapshot():
 
 @app.get("/market")
 def market_quotes(request: Request, response: Response,
-                  history_asset: str | None = None, days: int = 30, balances: bool = False):
+                  history_asset: str | None = None, days: int = 30, balances: bool = False,
+                  openings: bool = False):
     authorize(request)
     response.headers["Cache-Control"] = "no-store"
+    if openings:
+        if balances or history_asset is not None:
+            raise HTTPException(422, "Choose one market operation")
+        try:
+            with psycopg.connect(DSN) as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SET TRANSACTION READ ONLY")
+                    cur.execute("SET LOCAL statement_timeout = '5s'")
+                    cur.execute("""
+                        SELECT exchange, asset, before_trade_at, quantity,
+                               cost_usdt, cost_rub, status, source_revision
+                        FROM opening_balances ORDER BY exchange, asset
+                    """)
+                    rows = cur.fetchall()
+            return {"opening_balances": [
+                {"exchange": e, "asset": a, "before": dt.isoformat(),
+                 "quantity": format(q, "f"),
+                 "cost_usdt": None if u is None else format(u, "f"),
+                 "cost_rub": None if r is None else format(r, "f"),
+                 "status": status, "source_revision": revision}
+                for e, a, dt, q, u, r, status, revision in rows
+            ]}
+        except psycopg.Error:
+            raise HTTPException(503, "Opening balances unavailable") from None
     if balances:
         if history_asset is not None:
             raise HTTPException(422, "Choose one market operation")
