@@ -1,4 +1,4 @@
-"""Conservative read-only HTX synchronization plan. No exchange or DB writes."""
+"""HTX sync: preview by default; explicit apply for verified purchases only. Never trades on HTX."""
 import argparse
 import re
 from collections import defaultdict
@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, localcontext
 
 import psycopg
+from psycopg.types.json import Jsonb
 from htx_private import ACCOUNTS, HTXError, discover_orders, match_history, private_get, spot_balances
 from state_api import DSN, State, Trade
 
@@ -75,7 +76,36 @@ def local_date(value):
     return date.replace(tzinfo=MSK) if date.tzinfo is None else date.astimezone(MSK)
 
 
-def preview(days):
+def persist_plan(revision, payload, candidates, reviews, apply=False, connect=None):
+    """Atomic compare-and-swap. Never overwrite existing operations or save a partial scan."""
+    if reviews:
+        print("SYNC BLOCKED: review required; no database writes")
+        return 2
+    if not candidates:
+        print("SYNC NOOP: no new orders; revision unchanged")
+        return 0
+    if not apply:
+        print("Preview only; no database writes")
+        return 0
+    require(all(t.exchange == "HTX" and t.type == "buy" for t in candidates),
+            "Only verified HTX purchases can be applied")
+    merged = {**payload, "tx": payload["tx"] + [t.model_dump(mode="json") for t in candidates]}
+    State.model_validate(merged)
+    connector = connect or psycopg.connect
+    with connector(DSN) as conn:
+        with conn.cursor() as cur:
+            cur.execute("""UPDATE owner_state SET payload=%s, revision=revision+1,
+                           updated_at=now() WHERE id=1 AND revision=%s RETURNING revision""",
+                        (Jsonb(merged), revision))
+            result = cur.fetchone()
+            require(result is not None, "Concurrent portfolio update; retry from fresh state")
+    print("New purchases saved:", len(candidates))
+    print("Database revision:", result[0])
+    print("SYNC APPLY: OK")
+    return 0
+
+
+def preview(days, apply=False):
     with psycopg.connect(DSN) as conn:
         with conn.cursor() as cur:
             cur.execute("SET TRANSACTION READ ONLY")
@@ -146,7 +176,8 @@ def preview(days):
     for t in candidates:
         for old in existing.values():
             if old.id not in seen and old.type == t.type and old.asset == t.asset:
-                if abs(local_date(old.date) - local_date(t.date)) <= timedelta(days=1):
+                if (abs(local_date(old.date) - local_date(t.date)) <= timedelta(days=1)
+                    or (old.qty == t.qty and abs(old.amount - t.amount) <= D("0.00000001"))):
                     reviews.append("Possible manual duplicate: " + t.asset + " / " + t.id)
                     break
     with localcontext() as ctx:
@@ -172,6 +203,8 @@ def preview(days):
                 continue
             actual = sum(balances.get(asset, {}).values(), D(0))
             print(f"{asset} | recorded+plan={inventory[asset]:f} | actual={actual:f} | delta={actual-inventory[asset]:f}")
+            if asset in affected and actual < inventory[asset]:
+                reviews.append("Planned inventory exceeds actual balance: " + asset)
     print("===== SYNCHRONIZATION PLAN =====")
     for t in candidates:
         print(f"{t.asset} | {t.type} | {t.id} | qty={t.qty:f} | USDT={t.amount:f}")
@@ -180,17 +213,17 @@ def preview(days):
     print("Review items:", len(reviews))
     for item in reviews:
         print("REVIEW:", item)
-    print("No exchange or database writes performed")
     print("SYNC PREVIEW:", "REVIEW REQUIRED" if reviews else "OK")
-    return 2 if reviews else 0
+    return persist_plan(revision, payload, candidates, reviews, apply=apply)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--days", type=int, default=7, choices=range(2, 46))
+    parser.add_argument("--apply", action="store_true", help="Save only fully verified new purchases after a clean scan")
     args = parser.parse_args()
     try:
-        return preview(args.days)
+        return preview(args.days, apply=args.apply)
     except HTXError as exc:
         # Only messages authored locally by HTXError are printed.
         print("STOP:", str(exc))
