@@ -19,6 +19,7 @@ HOST = "api.huobi.pro"
 KEY_FILE = Path("/etc/cryptopilot/htx.json")
 ACCOUNTS = "/v1/account/accounts"
 MATCHES = "/v1/order/matchresults"
+ORDER_HISTORY = "/v1/order/history"
 
 
 def connect_ipv4(address, timeout=20, source_address=None):
@@ -44,7 +45,7 @@ class HTXError(RuntimeError):
 
 
 def private_get(path, filters=None):
-    if path not in (ACCOUNTS, MATCHES) and not re.fullmatch(
+    if path not in (ACCOUNTS, MATCHES, ORDER_HISTORY) and not re.fullmatch(
         r"/v1/(?:account/accounts/[0-9]+/balance|order/orders/[0-9]+)", path
     ):
         raise HTXError("Endpoint not permitted")
@@ -56,7 +57,11 @@ def private_get(path, filters=None):
         "Timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"),
     }
     if filters:
-        if path != MATCHES or set(filters) - {"symbol", "start-time", "end-time", "size"}:
+        allowed = {
+            MATCHES: {"symbol", "start-time", "end-time", "size"},
+            ORDER_HISTORY: {"start-time", "end-time", "size", "direct"},
+        }.get(path, set())
+        if set(filters) - allowed:
             raise HTXError("Query parameters not permitted")
         params.update(filters)
     query = urlencode(sorted(params.items()), quote_via=quote)
@@ -175,12 +180,125 @@ def show_history(symbol, days):
     print("No transactions saved or changed")
 
 
+def discover_orders(days=45):
+    """Discover account-wide orders without a symbol filter; read only."""
+    if not 1 <= days <= 45:
+        raise HTXError("Invalid discovery scope")
+    accounts = private_get(ACCOUNTS)
+    spot = [str(a["id"]) for a in accounts if a.get("type") == "spot"
+            and a.get("state") == "working"]
+    if len(spot) != 1:
+        raise HTXError("Expected exactly one active spot account")
+    end = int(time.time() * 1000)
+    start = end - days * 86400000
+    pending = []
+    cursor = start
+    while cursor <= end:
+        stop = min(cursor + 48 * 3600000 - 1, end)
+        pending.append((cursor, stop))
+        cursor = stop + 1
+    seen = {}
+    requests = 0
+    while pending:
+        lo, hi = pending.pop()
+        requests += 1
+        if requests > 500:
+            raise HTXError("Discovery safety limit reached")
+        rows = private_get(ORDER_HISTORY, {
+            "start-time": lo, "end-time": hi, "size": 1000, "direct": "next"
+        })
+        time.sleep(0.35)
+        if not isinstance(rows, list) or len(rows) > 1000:
+            raise HTXError("Unexpected order history response")
+        if len(rows) == 1000:
+            if lo == hi:
+                raise HTXError("Saturated order history window")
+            mid = (lo + hi) // 2
+            pending.extend(((lo, mid), (mid + 1, hi)))
+            continue
+        for row in rows:
+            if str(row.get("account-id")) != spot[0]:
+                continue
+            if not lo <= int(row["created-at"]) <= hi:
+                raise HTXError("Order outside requested creation time window")
+            oid = str(row["id"])
+            if not re.fullmatch(r"[0-9]+", oid):
+                raise HTXError("Invalid order identifier")
+            if oid in seen and seen[oid] != row:
+                raise HTXError("Order changed during scan; retry")
+            seen[oid] = row
+    return sorted(seen.values(), key=lambda row: (int(row["created-at"]), str(row["id"])))
+
+
+def show_order_preview(days):
+    from state_api import DSN
+    import psycopg
+    with psycopg.connect(DSN) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SET TRANSACTION READ ONLY")
+            cur.execute("SELECT revision, payload FROM owner_state WHERE id=1")
+            revision, state = cur.fetchone()
+    if state is None:
+        raise HTXError("Portfolio is not initialized")
+    existing = {str(t["id"]): t for t in state["tx"] if t["exchange"] == "HTX"
+                and t["type"] in ("buy", "sell")}
+    rows = discover_orders(days)
+    known = new = open_orders = other = 0
+    matched = set()
+    print("Database revision:", revision)
+    print("Requested days:", days)
+    print("Spot orders returned:", len(rows))
+    print("UTC created | Pair | Side | Order ID | Executed qty | Cash | Status")
+    for row in rows:
+        qty = Decimal(str(row["field-amount"]))
+        cash = Decimal(str(row["field-cash-amount"]))
+        if not qty.is_finite() or not cash.is_finite() or min(qty, cash) < 0:
+            raise HTXError("Invalid executed order values")
+        if qty == 0:
+            continue
+        oid = str(row["id"])
+        symbol = str(row["symbol"])
+        side = str(row["type"]).split("-")[0]
+        if not re.fullmatch(r"[a-z0-9]{1,80}", symbol) or side not in ("buy", "sell"):
+            raise HTXError("Unexpected order symbol or side")
+        matched.add(oid)
+        if row.get("state") not in ("filled", "partial-canceled"):
+            status = "OPEN_OR_UNCONFIRMED"
+            open_orders += 1
+        elif not symbol.endswith("usdt") or len(symbol) <= 4:
+            status = "NON_USDT_REVIEW"
+            other += 1
+        elif oid in existing:
+            t = existing[oid]
+            same = (t["asset"] == symbol[:-4].upper() and t["type"] == side
+                    and Decimal(str(t["qty"])) == qty
+                    and abs(Decimal(str(t["amount"])) - cash) <= Decimal("0.00000001"))
+            status = "KNOWN_ID" if same else "KNOWN_ID_MISMATCH"
+            known += 1
+        else:
+            status = "NEW_CANDIDATE"
+            new += 1
+        date = datetime.fromtimestamp(int(row["created-at"]) / 1000, timezone.utc)
+        print(f"{date.isoformat()} | {symbol.upper()} | {side} | {oid} | {qty:f} | {cash:f} | {status}")
+    print("Known executed order IDs:", known)
+    print("New USDT candidates:", new)
+    print("Open or unconfirmed executed orders:", open_orders)
+    print("Non-USDT executed orders:", other)
+    print("Stored HTX IDs not seen in scan:", len(set(existing) - matched))
+    print("ORDER DISCOVERY: OK")
+    print("No transactions saved or changed")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--history", help="Read executions for one USDT pair, e.g. btcusdt")
+    parser.add_argument("--orders-preview", action="store_true", help="Discover orders across spot pairs without writing")
     parser.add_argument("--days", type=int, default=45)
     args = parser.parse_args()
     try:
+        if args.orders_preview:
+            show_order_preview(args.days)
+            return
         if args.history:
             show_history(args.history.lower(), args.days)
             return
