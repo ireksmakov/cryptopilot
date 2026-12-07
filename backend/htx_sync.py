@@ -76,7 +76,14 @@ def local_date(value):
     return date.replace(tzinfo=MSK) if date.tzinfo is None else date.astimezone(MSK)
 
 
-def assess_sale_plan(trades, candidate_ids, verified, spans, balances):
+def read_opening_assets(cur):
+    # Every staged opening is outside the trade ledger, even if its balance
+    # happens to reconcile. Never silently treat it as zero-cost inventory.
+    cur.execute("SELECT asset FROM opening_balances WHERE exchange = %s", ("HTX",))
+    return frozenset(row[0] for row in cur.fetchall())
+
+
+def assess_sale_plan(trades, candidate_ids, verified, spans, balances, *, opening_assets):
     """Read-only weighted-average USDT accounting for independently verified orders.
     Exact spot balance and verified recorded history are necessary, not proof of
     complete lifetime account history. Unknown RUB basis is never fabricated.
@@ -85,6 +92,8 @@ def assess_sale_plan(trades, candidate_ids, verified, spans, balances):
     sale_assets = {t.asset for t in trades if t.id in candidate_ids and t.type == "sell"}
     for asset in sorted(sale_assets):
         try:
+            require(opening_assets is not None, "Opening balance evidence unavailable")
+            require(asset not in opening_assets, "Staged opening balance requires cost-basis review")
             rows = [t for t in trades if t.asset == asset and t.type in ("buy", "sell")]
             require(all(t.exchange == "HTX" and t.id in verified and t.id in spans for t in rows),
                     "Recorded history not fully verified in scan")
@@ -163,9 +172,12 @@ def preview(days, apply=False, sales_preview=False):
     require(not (apply and sales_preview), "Sales preview cannot write to database")
     with psycopg.connect(DSN) as conn:
         with conn.cursor() as cur:
-            cur.execute("SET TRANSACTION READ ONLY")
+            cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             cur.execute("SELECT revision, payload FROM owner_state WHERE id=1")
             revision, payload = cur.fetchone()
+            opening_assets = read_opening_assets(cur) if sales_preview else None
+    if sales_preview:
+        print("Staged HTX opening assets:", ", ".join(sorted(opening_assets)) or "none", flush=True)
     require(payload is not None, "Portfolio not initialized")
     state = State.model_validate(payload)
     existing = {t.id: t for t in state.tx if t.exchange == "HTX"}
@@ -277,7 +289,7 @@ def preview(days, apply=False, sales_preview=False):
                         reviews.append("Balance changed during scan: " + asset)
             plans, sale_reviews = assess_sale_plan(
                 [*existing.values(), *candidates], {t.id for t in candidates},
-                verified, spans, final_balances)
+                verified, spans, final_balances, opening_assets=opening_assets)
             reviews.extend(sale_reviews)
         print("===== SALE ACCOUNTING PREVIEW (USDT ONLY) =====")
         print("New sale candidates:", sum(t.type == "sell" for t in candidates))
