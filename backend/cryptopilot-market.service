@@ -1,0 +1,23 @@
+[Unit]
+Description=CRYPTOPILOT HTX Market Quotes
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=cryptopilot
+Group=cryptopilot
+WorkingDirectory=/opt/cryptopilot/source/backend
+ExecStart=/opt/cryptopilot/venv/bin/python -u /opt/cryptopilot/source/backend/market_worker.py
+Environment=PYTHONDONTWRITEBYTECODE=1
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target
