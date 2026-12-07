@@ -1,0 +1,11 @@
+[Unit]
+Description=Synchronize verified HTX purchases every 30 minutes
+
+[Timer]
+OnCalendar=*-*-* *:10,40:00 UTC
+Persistent=true
+AccuracySec=30s
+Unit=cryptopilot-htx-sync.service
+
+[Install]
+WantedBy=timers.target
