@@ -1,6 +1,11 @@
 from fastapi import FastAPI, HTTPException, Request, Response
 import psycopg
 import re
+import time
+from threading import Lock
+from datetime import datetime, timezone
+from decimal import Decimal, localcontext
+from htx_private import spot_balances
 from state_api import router as state_router, authorize, DSN
 
 app = FastAPI(title="CRYPTOPILOT", docs_url=None, redoc_url=None, openapi_url=None)
@@ -18,11 +23,58 @@ def health():
         raise HTTPException(status_code=503, detail="Database unavailable")
 
 
+# Private balance snapshots are cached per API process, not in portfolio state.
+_balance_lock = Lock()
+_balance_cache = None
+_balance_retry_at = 0.0
+_BALANCE_TTL = 60
+
+
+def htx_balance_snapshot():
+    global _balance_cache, _balance_retry_at
+    if not _balance_lock.acquire(blocking=False):
+        raise HTTPException(503, "Balance refresh in progress")
+    try:
+        now = time.monotonic()
+        if _balance_cache is not None:
+            checked, snapshot = _balance_cache
+            if now - checked < _BALANCE_TTL:
+                return {**snapshot, "age_seconds": now - checked}
+        if now < _balance_retry_at:
+            raise HTTPException(503, "HTX balance temporarily unavailable")
+        try:
+            balances = spot_balances()
+            rows = {}
+            with localcontext() as ctx:
+                ctx.prec = 70
+                for asset, parts in sorted(balances.items()):
+                    available = parts.get("trade", Decimal(0))
+                    frozen = parts.get("frozen", Decimal(0))
+                    rows[asset] = {"available": format(available, "f"),
+                                   "frozen": format(frozen, "f"),
+                                   "total": format(available + frozen, "f")}
+            snapshot = {"exchange": "HTX", "account": "spot",
+                        "observed_at": datetime.now(timezone.utc).isoformat(),
+                        "max_age_seconds": _BALANCE_TTL, "balances": rows}
+            _balance_cache = (time.monotonic(), snapshot)
+            return {**snapshot, "age_seconds": 0}
+        except Exception:
+            _balance_cache = None
+            _balance_retry_at = time.monotonic() + 30
+            raise HTTPException(503, "HTX balance temporarily unavailable") from None
+    finally:
+        _balance_lock.release()
+
+
 @app.get("/market")
 def market_quotes(request: Request, response: Response,
-                  history_asset: str | None = None, days: int = 30):
+                  history_asset: str | None = None, days: int = 30, balances: bool = False):
     authorize(request)
     response.headers["Cache-Control"] = "no-store"
+    if balances:
+        if history_asset is not None:
+            raise HTTPException(422, "Choose one market operation")
+        return htx_balance_snapshot()
     if history_asset is not None:
         if not re.fullmatch(r"[A-Z0-9]{1,40}", history_asset) or days not in (1, 7, 30):
             raise HTTPException(422, "Invalid history request")
