@@ -2,7 +2,7 @@
 Description=Check CRYPTOPILOT health every five minutes
 
 [Timer]
-OnCalendar=*-*-* *:0/5:00 UTC
+OnCalendar=*-*-* *:3/5:00 UTC
 Persistent=true
 Unit=cryptopilot-monitor.service
 
