@@ -1,0 +1,19 @@
+[Unit]
+Description=CRYPTOPILOT CBR reference rate
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+User=cryptopilot
+Group=cryptopilot
+WorkingDirectory=/opt/cryptopilot/source/backend
+ExecStart=/opt/cryptopilot/venv/bin/python -u /opt/cryptopilot/source/backend/fx_worker.py
+Environment=PYTHONDONTWRITEBYTECODE=1
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0027
+TimeoutStartSec=60
