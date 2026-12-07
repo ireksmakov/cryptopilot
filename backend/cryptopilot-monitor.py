@@ -18,6 +18,7 @@ UNITS = (
     "cryptopilot-backup.timer", "nginx.service",
 )
 issues = []
+pending = []
 
 
 def report(label, ok, detail=""):
@@ -79,11 +80,18 @@ def database():
 
 def last_job(unit, max_age):
     out = command("systemctl", "show", unit, "-p", "Result",
-                  "-p", "ExecMainExitTimestampMonotonic", "-p", "ActiveState")
+                  "-p", "ExecMainExitTimestampMonotonic", "-p", "ActiveState",
+                  "-p", "ExecMainStartTimestampMonotonic")
     fields = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
     if fields.get("ActiveState") in ("activating", "active", "deactivating"):
-        # A running oneshot is not a confirmed successful completion.
-        report(unit + " running", False, "completion not yet verified")
+        # A normal in-flight run is pending, not a confirmed success or failure.
+        stamp = int(fields.get("ExecMainStartTimestampMonotonic", "0"))
+        age = time.monotonic() - stamp / 1e6
+        if stamp > 0 and 0 <= age <= 600:
+            pending.append(unit)
+            print(f"PENDING: {unit} (running {age:.0f}s)", flush=True)
+        else:
+            report(unit + " running", False, "missing start or exceeded 600s")
         return
     stamp = int(fields.get("ExecMainExitTimestampMonotonic", "0"))
     age = time.monotonic() - stamp / 1e6
@@ -133,7 +141,8 @@ def main():
     check("Disk free", disk)
     check("Daily backup", backup)
     print("CRYPTOPILOT MONITOR: " +
-          (f"WARNING ({len(issues)} checks)" if issues else "OK"), flush=True)
+          (f"WARNING ({len(issues)} checks)" if issues else
+           f"PENDING ({len(pending)} jobs)" if pending else "OK"), flush=True)
     return 1 if issues else 0
 
 
