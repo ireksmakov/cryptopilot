@@ -79,14 +79,50 @@ def market_quotes(request: Request, response: Response,
     try:
         with psycopg.connect(DSN) as conn:
             with conn.cursor() as cur:
+                cur.execute("SET LOCAL statement_timeout = '5s'")
                 cur.execute("""
-                    SELECT symbol, price, observed_at,
-                           EXTRACT(EPOCH FROM (now() - observed_at))
-                    FROM market_prices
-                    WHERE exchange = 'HTX'
-                      AND observed_at >= now() - interval '60 seconds'
-                      AND observed_at <= now() + interval '5 seconds'
-                    ORDER BY symbol
+                    SELECT m.symbol, m.price, m.observed_at,
+                           EXTRACT(EPOCH FROM (now() - m.observed_at)),
+                           previous.price, previous.at, pf.rate
+                    FROM market_prices m
+                    LEFT JOIN LATERAL (
+                        SELECT candidates.price, candidates.at
+                        FROM (
+                            (SELECT h.price, h.observed_at AS at
+                             FROM market_history h
+                             WHERE h.exchange=m.exchange AND h.symbol=m.symbol
+                               AND h.bucket_at >= m.observed_at - interval '24 hours 50 minutes'
+                               AND h.bucket_at <= m.observed_at - interval '24 hours'
+                               AND h.observed_at BETWEEN m.observed_at - interval '24 hours 35 minutes'
+                                                     AND m.observed_at - interval '24 hours'
+                             ORDER BY h.bucket_at DESC LIMIT 1)
+                            UNION ALL
+                            (SELECT c.close_price, c.closed_at
+                             FROM market_candles c
+                             WHERE c.exchange=m.exchange AND c.symbol=m.symbol
+                               AND c.interval_minutes=15
+                               AND c.opened_at BETWEEN m.observed_at - interval '24 hours 50 minutes'
+                                                   AND m.observed_at - interval '24 hours 15 minutes'
+                             ORDER BY c.opened_at DESC LIMIT 1)
+                            UNION ALL
+                            (SELECT c.close_price, c.closed_at
+                             FROM market_candles c
+                             WHERE c.exchange=m.exchange AND c.symbol=m.symbol
+                               AND c.interval_minutes=30
+                               AND c.opened_at BETWEEN m.observed_at - interval '25 hours 5 minutes'
+                                                   AND m.observed_at - interval '24 hours 30 minutes'
+                             ORDER BY c.opened_at DESC LIMIT 1)
+                        ) candidates
+                        ORDER BY candidates.at DESC
+                        LIMIT 1
+                    ) previous ON true
+                    LEFT JOIN fx_rates pf
+                      ON pf.source='CBR' AND pf.pair='USD/RUB'
+                     AND pf.rate_date=(previous.at AT TIME ZONE 'Europe/Moscow')::date
+                    WHERE m.exchange = 'HTX'
+                      AND m.observed_at >= now() - interval '60 seconds'
+                      AND m.observed_at <= now() + interval '5 seconds'
+                    ORDER BY m.symbol
                 """)
                 rows = cur.fetchall()
                 cur.execute("""
@@ -98,7 +134,14 @@ def market_quotes(request: Request, response: Response,
                     LIMIT 1
                 """)
                 fx = cur.fetchone()
+                cur.execute("""
+                    SELECT rate FROM fx_rates
+                    WHERE source='CBR' AND pair='USD/RUB'
+                      AND rate_date=((now() - interval '24 hours') AT TIME ZONE 'Europe/Moscow')::date
+                """)
+                fx24 = cur.fetchone()
         return {
+            "fx24": None if fx24 is None else str(fx24[0]),
             "fx": None if fx is None else {
                 "source": "CBR",
                 "pair": "USD/RUB",
@@ -113,8 +156,11 @@ def market_quotes(request: Request, response: Response,
                     "price": str(price),
                     "observed_at": observed.isoformat(),
                     "age_seconds": max(0, float(age)),
+                    "price24": None if prev is None else str(prev),
+                    "observed24_at": None if prev_at is None else prev_at.isoformat(),
+                    "fx24": None if prev_fx is None else str(prev_fx),
                 }
-                for symbol, price, observed, age in rows
+                for symbol, price, observed, age, prev, prev_at, prev_fx in rows
             },
         }
     except psycopg.Error:
