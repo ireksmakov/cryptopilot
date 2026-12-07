@@ -1,0 +1,11 @@
+[Unit]
+Description=Check CRYPTOPILOT tracked assets for missing or stale candles
+
+[Timer]
+OnCalendar=*-*-* *:05,20,35,50:00
+OnBootSec=2min
+Persistent=true
+Unit=cryptopilot-backfill.service
+
+[Install]
+WantedBy=timers.target
