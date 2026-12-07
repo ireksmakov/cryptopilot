@@ -180,10 +180,10 @@ def show_history(symbol, days):
     print("No transactions saved or changed")
 
 
-def discover_orders(days=45):
+def discover_orders(days=2):
     """Discover account-wide orders without a symbol filter; read only."""
-    if not 1 <= days <= 45:
-        raise HTXError("Invalid discovery scope")
+    if not 1 <= days <= 2:
+        raise HTXError("Account-wide discovery limited to recent 48 hours; use --pairs-preview for older trades")
     accounts = private_get(ACCOUNTS)
     spot = [str(a["id"]) for a in accounts if a.get("type") == "spot"
             and a.get("state") == "working"]
@@ -284,23 +284,137 @@ def show_order_preview(days):
     print("New USDT candidates:", new)
     print("Open or unconfirmed executed orders:", open_orders)
     print("Non-USDT executed orders:", other)
-    print("Stored HTX IDs not seen in scan:", len(set(existing) - matched))
+    print("Stored HTX IDs not seen in recent scan (not missing trades):", len(set(existing) - matched))
     print("ORDER DISCOVERY: OK")
     print("No transactions saved or changed")
+
+
+def show_pairs_preview(days):
+    """Read-only backfill for held, configured and previously recorded assets."""
+    from state_api import DSN
+    from decimal import localcontext
+    import psycopg
+    with psycopg.connect(DSN) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SET TRANSACTION READ ONLY")
+            cur.execute("SELECT revision, payload FROM owner_state WHERE id=1")
+            revision, state = cur.fetchone()
+    if state is None:
+        raise HTXError("Portfolio is not initialized")
+    existing = {str(t["id"]): t for t in state["tx"]
+                if t["exchange"] == "HTX" and t["type"] in ("buy", "sell")}
+    accounts = private_get(ACCOUNTS)
+    spot = [str(a["id"]) for a in accounts if a.get("type") == "spot"
+            and a.get("state") == "working"]
+    if len(spot) != 1:
+        raise HTXError("Expected exactly one active spot account")
+    assets = (set(spot_balances()) | set(state["targets"]) |
+              {t["asset"] for t in existing.values()}) - {"USDT", "RUB"}
+    if not 1 <= days <= 119 or len(assets) > 40:
+        raise HTXError("Backfill scope exceeds safety limit")
+    print("Database revision:", revision, flush=True)
+    print("Requested days:", days, flush=True)
+    print("Selected assets:", ", ".join(sorted(assets)), flush=True)
+    print("Scope: known assets / USDT only; not complete account history", flush=True)
+    known = new = review = executions = 0
+    failed = []
+    matched = set()
+    for asset in sorted(assets, key=lambda a: (a != "BTC", a)):
+        try:
+            symbol = asset.lower() + "usdt"
+            rows = match_history(symbol, days)
+            orders = defaultdict(list)
+            for row in rows:
+                oid = str(row["order-id"])
+                if not re.fullmatch(r"[0-9]+", oid):
+                    raise HTXError("Invalid order identifier")
+                orders[oid].append(row)
+            result = []
+            with localcontext() as ctx:
+                ctx.prec = 70
+                for oid, fills in orders.items():
+                    detail = private_get("/v1/order/orders/" + oid)
+                    time.sleep(0.35)
+                    if str(detail.get("id")) != oid or detail.get("symbol") != symbol:
+                        raise HTXError("Unexpected order detail")
+                    if str(detail.get("account-id")) != spot[0]:
+                        continue
+                    side = str(detail["type"]).split("-")[0]
+                    if side not in ("buy", "sell"):
+                        raise HTXError("Invalid side")
+                    qty = Decimal(str(detail["field-amount"]))
+                    cash = Decimal(str(detail["field-cash-amount"]))
+                    filled = sum(Decimal(str(f["filled-amount"])) for f in fills)
+                    estimated = sum(Decimal(str(f["filled-amount"])) *
+                                    Decimal(str(f["price"])) for f in fills)
+                    fee_values = [Decimal(str(f["filled-fees"])) for f in fills]
+                    fee_coins = {str(f.get("fee-currency", "")).upper() for f in fills}
+                    if not all(x.is_finite() for x in [qty, cash, filled, estimated, *fee_values]):
+                        raise HTXError("Invalid numeric field")
+                    fee = sum(fee_values)
+                    fee_coin = next(iter(fee_coins)) if len(fee_coins) == 1 else ""
+                    supported = (detail["state"] in ("filled", "partial-canceled")
+                                 and qty > 0 and cash > 0 and qty == filled
+                                 and abs(cash - estimated) <= Decimal("0.00000001")
+                                 and all(str(f["type"]).split("-")[0] == side for f in fills)
+                                 and all(v >= 0 for v in fee_values)
+                                 and fee_coin in (asset, "USDT")
+                                 and all(not f.get("fee-deduct-currency")
+                                         and Decimal(str(f.get("filled-points") or 0)) == 0
+                                         for f in fills))
+                    t = existing.get(oid)
+                    if not supported:
+                        status = "REVIEW"
+                    elif t is not None:
+                        same = (t["asset"] == asset and t["type"] == side
+                                and Decimal(str(t["qty"])) == qty
+                                and abs(Decimal(str(t["amount"])) - cash) <= Decimal("0.00000001")
+                                and Decimal(str(t["fee"])) == fee and t["feeCoin"] == fee_coin)
+                        status = "KNOWN_ID" if same else "REVIEW"
+                    else:
+                        status = "NEW_CANDIDATE"
+                    result.append((oid, side, qty, cash, fee, fee_coin, status, len(fills)))
+            executions += len(rows)
+            print(f"{asset}: {len(rows)} executions, {len(result)} spot orders", flush=True)
+            for oid, side, qty, cash, fee, fee_coin, status, count in result:
+                if oid in matched:
+                    raise HTXError("Order repeated across pairs")
+                matched.add(oid)
+                known += status == "KNOWN_ID"
+                new += status == "NEW_CANDIDATE"
+                review += status == "REVIEW"
+                print(f"  {oid} | {side} | {qty:f} | {cash:f} USDT | fee {fee:f} {fee_coin or 'mixed'} | {count} fills | {status}", flush=True)
+        except Exception as exc:
+            failed.append(asset)
+            print(f"{asset}: SCAN_FAILED ({type(exc).__name__})", flush=True)
+    print("Executions returned:", executions)
+    print("Known verified orders:", known)
+    print("New candidates:", new)
+    print("Orders requiring review:", review)
+    print("Stored HTX IDs not seen:", len(set(existing) - matched))
+    print("Failed pairs:", ", ".join(failed) or "none")
+    print("No transactions saved or changed")
+    if failed:
+        raise HTXError("Partial scan; do not treat as complete")
+    print("SELECTED PAIRS PREVIEW: OK")
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--history", help="Read executions for one USDT pair, e.g. btcusdt")
     parser.add_argument("--orders-preview", action="store_true", help="Discover orders across spot pairs without writing")
-    parser.add_argument("--days", type=int, default=45)
+    parser.add_argument("--pairs-preview", action="store_true", help="Read historical fills for known USDT pairs")
+    parser.add_argument("--days", type=int, default=None)
     args = parser.parse_args()
     try:
+        if args.pairs_preview:
+            show_pairs_preview(45 if args.days is None else args.days)
+            return
         if args.orders_preview:
-            show_order_preview(args.days)
+            show_order_preview(2 if args.days is None else args.days)
             return
         if args.history:
-            show_history(args.history.lower(), args.days)
+            show_history(args.history.lower(), 45 if args.days is None else args.days)
             return
         balances = spot_balances()
         print("HTX authentication: OK")
