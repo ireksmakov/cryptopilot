@@ -1,4 +1,6 @@
 """Read-only HTX account diagnostics; credentials are loaded only at runtime."""
+import argparse
+import time
 import base64
 import hashlib
 import hmac
@@ -16,6 +18,7 @@ from urllib.parse import quote, urlencode
 HOST = "api.huobi.pro"
 KEY_FILE = Path("/etc/cryptopilot/htx.json")
 ACCOUNTS = "/v1/account/accounts"
+MATCHES = "/v1/order/matchresults"
 
 
 def connect_ipv4(address, timeout=20, source_address=None):
@@ -40,8 +43,8 @@ class HTXError(RuntimeError):
     pass
 
 
-def private_get(path):
-    if path != ACCOUNTS and not re.fullmatch(
+def private_get(path, filters=None):
+    if path not in (ACCOUNTS, MATCHES) and not re.fullmatch(
         r"/v1/account/accounts/[0-9]+/balance", path
     ):
         raise HTXError("Endpoint not permitted")
@@ -52,6 +55,10 @@ def private_get(path):
         "SignatureVersion": "2",
         "Timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"),
     }
+    if filters:
+        if path != MATCHES or set(filters) - {"symbol", "start-time", "end-time", "size"}:
+            raise HTXError("Query parameters not permitted")
+        params.update(filters)
     query = urlencode(sorted(params.items()), quote_via=quote)
     payload = "\n".join(("GET", HOST, path, query))
     signature = base64.b64encode(hmac.new(
@@ -106,8 +113,77 @@ def spot_balances():
     return dict(balances)
 
 
+def match_history(symbol, days=45):
+    if not re.fullmatch(r"[a-z0-9]{1,40}usdt", symbol) or not 1 <= days <= 119:
+        raise HTXError("Invalid history scope")
+    end = int(time.time() * 1000)
+    start = end - days * 86400000
+    seen = {}
+    pending = []
+    cursor = start
+    while cursor <= end:
+        stop = min(cursor + 48 * 3600000 - 1, end)
+        pending.append((cursor, stop))
+        cursor = stop + 1
+    requests = 0
+    while pending:
+        lo, hi = pending.pop()
+        requests += 1
+        if requests > 500:
+            raise HTXError("History request safety limit reached; no import")
+        rows = private_get(MATCHES, {
+            "symbol": symbol, "start-time": lo, "end-time": hi, "size": 500
+        })
+        time.sleep(0.25)
+        if not isinstance(rows, list) or len(rows) > 500:
+            raise HTXError("Unexpected history response")
+        if len(rows) == 500:
+            if lo == hi:
+                raise HTXError("History window saturated; no import")
+            mid = (lo + hi) // 2
+            pending.extend(((lo, mid), (mid + 1, hi)))
+            continue
+        for row in rows:
+            if row.get("symbol") != symbol or not lo <= int(row["created-at"]) <= hi:
+                raise HTXError("Unexpected trade outside requested scope")
+            key = str(row["id"])
+            if key in seen and seen[key] != row:
+                raise HTXError("Conflicting execution ID")
+            seen[key] = row
+    return sorted(seen.values(), key=lambda row: (int(row["created-at"]), str(row["id"])))
+
+
+def show_history(symbol, days):
+    rows = match_history(symbol, days)
+    print("Pair:", symbol.upper())
+    print("Requested days:", days)
+    print("Executions found:", len(rows))
+    print("UTC | Source | Side | Quantity | Price | Quote estimate | Fee | Fee currency | Deduction")
+    for row in rows:
+        date = datetime.fromtimestamp(int(row["created-at"]) / 1000, timezone.utc)
+        qty, price, fee = (Decimal(str(row[k])) for k in ("filled-amount", "price", "filled-fees"))
+        if not all(x.is_finite() for x in (qty, price, fee)) or qty <= 0 or price <= 0:
+            raise HTXError("Invalid execution values")
+        side = str(row["type"]).split("-")[0]
+        if side not in ("buy", "sell"):
+            raise HTXError("Unexpected execution side")
+        def label(value):
+            value = str(value or "-")
+            return value if re.fullmatch(r"[A-Za-z0-9_-]{1,40}", value) else "unknown"
+        print(f"{date.isoformat()} | {label(row.get('source'))} | {side} | {qty:f} | {price:f} | {qty*price:f} | {fee:f} | {label(row.get('fee-currency'))} | {label(row.get('fee-deduct-currency'))}/{label(row.get('filled-points'))}")
+    print("HTX HISTORY READ: OK")
+    print("No transactions saved or changed")
+
+
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--history", help="Read executions for one USDT pair, e.g. btcusdt")
+    parser.add_argument("--days", type=int, default=45)
+    args = parser.parse_args()
     try:
+        if args.history:
+            show_history(args.history.lower(), args.days)
+            return
         balances = spot_balances()
         print("HTX authentication: OK")
         print("Active SPOT accounts: 1")
