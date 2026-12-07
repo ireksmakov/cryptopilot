@@ -45,7 +45,7 @@ class HTXError(RuntimeError):
 
 def private_get(path, filters=None):
     if path not in (ACCOUNTS, MATCHES) and not re.fullmatch(
-        r"/v1/account/accounts/[0-9]+/balance", path
+        r"/v1/(?:account/accounts/[0-9]+/balance|order/orders/[0-9]+)", path
     ):
         raise HTXError("Endpoint not permitted")
     keys = json.loads(KEY_FILE.read_text())
