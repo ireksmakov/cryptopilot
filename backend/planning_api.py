@@ -132,7 +132,7 @@ def list_plans(request: Request, response: Response,
         raise HTTPException(503, "Plan storage unavailable") from None
 
 @router.get("/plans/{plan_id}")
-def get_plan(plan_id: UUID, request: Request, response: Response):
+def get_plan(plan_id: UUID, request: Request, response: Response, execution: bool = False):
     authorize(request)
     response.headers["Cache-Control"] = "no-store"
     try:
@@ -140,8 +140,14 @@ def get_plan(plan_id: UUID, request: Request, response: Response):
             cur.execute("SET TRANSACTION READ ONLY")
             cur.execute("SET LOCAL statement_timeout = '5s'")
             row = select_one(cur, plan_id)
-        if row is None:
-            raise HTTPException(404, "Plan not found")
+            if row is None:
+                raise HTTPException(404, "Plan not found")
+            if execution:
+                cur.execute("SELECT cryptopilot_planning.execution_summary(%s) AS summary", (plan_id,))
+                summary = cur.fetchone()["summary"]
+                if not isinstance(summary, dict) or summary.get("scope") != "owner_confirmed_links_only":
+                    raise HTTPException(503, "Execution summary unavailable")
+                row["execution"] = summary
         return serialized(row)
     except psycopg.Error:
         raise HTTPException(503, "Plan storage unavailable") from None
