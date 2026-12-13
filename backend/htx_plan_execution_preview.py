@@ -1,5 +1,7 @@
 """Step 66.2a: read-only HTX plan execution discovery; never writes DB or exchange."""
 import argparse
+import hashlib
+import hmac
 import json
 import sys
 from contextlib import redirect_stdout
@@ -252,13 +254,17 @@ def insert_rows(cur, rows, temporary=False):
     return inserted, existing
 
 
-def load_evidence():
-    """Administrative rollback test. Never commits evidence in this version."""
+def load_evidence(approved_digest=None):
+    """Rollback by default; explicitly approved fresh evidence may be committed."""
     import psycopg
     raw = sys.stdin.buffer.read(8*1024*1024+1)
     require(len(raw)<=8*1024*1024, "evidence too large")
+    if approved_digest is not None:
+        require(hmac.compare_digest(hashlib.sha256(raw).hexdigest(), approved_digest),
+                "approved evidence digest mismatch")
     cutoff, rows = evidence_rows(json.loads(raw), datetime.now(UTC))
     with psycopg.connect("dbname=cryptopilot_db user=postgres host=/var/run/postgresql connect_timeout=3") as conn:
+        committed = False
         try:
             with conn.cursor() as cur:
                 cur.execute("SET LOCAL lock_timeout='5s'")
@@ -297,10 +303,25 @@ def load_evidence():
                 print("Verified input fills:",len(rows))
                 print("Would insert:",inserted)
                 print("Already stored:",existing)
+                cur.execute("SELECT count(*) FROM cryptopilot_execution.fills")
+                require(cur.fetchone()[0]==before+inserted, "unexpected stored fill count")
+                # Revalidate freshness after lock acquisition and all checks.
+                if approved_digest is not None:
+                    evidence_rows(json.loads(raw), datetime.now(UTC))
+            if approved_digest is not None and inserted:
+                conn.commit()
+                committed = True
         finally:
-            conn.rollback()
-    print("EXECUTION STORAGE ROLLBACK: OK")
-    print("No permanent writes; no plan attribution; no exchange orders")
+            if not committed:
+                conn.rollback()
+    if approved_digest is None:
+        print("EXECUTION STORAGE ROLLBACK: OK")
+        print("No permanent writes; no plan attribution; no exchange orders")
+    else:
+        print("EXECUTION EVIDENCE SAVE: OK")
+        print("New stored fills:", inserted)
+        print("Already stored fills:", existing)
+        print("No plan attribution, no portfolio postings, no exchange orders")
     return 0
 
 
@@ -417,6 +438,8 @@ def main():
     mode.add_argument("--evidence-json", action="store_true")
     mode.add_argument("--load-evidence", action="store_true")
     mode.add_argument("--match-preview", action="store_true")
+    mode.add_argument("--save-evidence", metavar="APPROVED_SHA256",
+                      help="Explicitly commit the exact fresh, privately collected evidence on stdin")
     args = parser.parse_args()
     if args.self_test:
         self_test()
@@ -427,6 +450,10 @@ def main():
             return match_preview()
         if args.load_evidence:
             return load_evidence()
+        if args.save_evidence is not None:
+            require(re.fullmatch(r"[a-f0-9]{64}", args.save_evidence) is not None,
+                    "invalid approved SHA256")
+            return load_evidence(args.save_evidence)
         if args.evidence_json:
             evidence = {}
             with redirect_stdout(sys.stderr):
@@ -441,7 +468,7 @@ def main():
     except Exception as exc:
         # Never output signed requests, credentials, raw API payloads or DB DSN.
         print("PREVIEW STOPPED:", type(exc).__name__, file=sys.stderr)
-    print("Operation incomplete; no import approval. No permanent writes performed.", file=sys.stderr)
+    print("Operation incomplete; no plan attribution or exchange orders. Verify storage status before retry.", file=sys.stderr)
     return 1
 
 
