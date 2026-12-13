@@ -2,6 +2,8 @@
 :root{font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:#101828;background:#edf6ff;font-variant-numeric:tabular-nums;--blue:#365eea;--muted:#68788b;--line:#e3ebf4}*{box-sizing:border-box}body{margin:0}header{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:3}header>div{max-width:1250px;margin:auto;padding:18px 22px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}h1{font-size:22px;margin:0;letter-spacing:-.7px}small,.muted{color:var(--muted);font-size:13px}button,input,select{font:inherit}button{cursor:pointer;border:0;border-radius:10px;padding:10px 14px;background:#e9effa;color:#243b63;font-weight:600}button.active,button.primary{background:var(--blue);color:white}button:disabled{opacity:.5;cursor:not-allowed}main{max-width:1250px;margin:auto;padding:24px;display:grid;grid-template-columns:230px minmax(0,1fr);gap:20px}nav{display:flex;flex-direction:column;gap:7px;align-self:start;position:sticky;top:90px}nav button{text-align:left;background:transparent}section{min-width:0}.card{background:white;border:1px solid var(--line);border-radius:18px;padding:20px;margin-bottom:16px;box-shadow:0 3px 14px #23578308}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.metric{padding:14px;background:#f5f9ff;border-radius:12px}.big{font-size:clamp(28px,5vw,44px);font-weight:750;letter-spacing:-1.5px;margin:8px 0}.value{font-size:22px;font-weight:700;margin-top:7px}.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.red{color:#d73752}.green{color:#009d78}h2{font-size:19px;margin:0 0 16px}h3{font-size:15px;margin:0 0 12px}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px;white-space:nowrap}th,td{text-align:right;padding:14px 9px;border-bottom:1px solid var(--line)}th{font-weight:500;color:var(--muted)}th:first-child,td:first-child{text-align:left}.coin{display:inline-grid;place-items:center;width:29px;height:29px;border-radius:50%;background:#e7efff;color:#345be1;margin-right:8px;font-weight:700}.coin.BTC{background:#f7931a;color:white}.coin.USDT{background:#26a17b;color:white}label{display:block;font-size:13px;color:var(--muted);margin:4px 0}input,select{width:100%;padding:11px;border:1px solid #dce5ee;border-radius:9px;background:white;color:#101828}form .grid{margin:12px 0}.notice{background:#f0f5ff;padding:12px;border-radius:10px;font-size:13px;color:#49617e;line-height:1.5}.donut{width:152px;height:152px;border-radius:50%;display:grid;place-items:center;flex-shrink:0}.donut span{width:105px;height:105px;border-radius:50%;background:white;display:grid;place-items:center;font-weight:700}.legend{flex:1;min-width:145px}.legend div{display:flex;justify-content:space-between;margin:10px 0;font-size:14px}.bar{height:7px;background:#e8eef6;border-radius:9px;overflow:hidden}.bar i{display:block;height:100%;background:#365eea}.warn{color:#a36713;font-size:13px}svg{width:100%;height:auto;max-height:340px}a{color:#365eea}.right{margin-left:auto}.hide{display:none!important}@media(max-width:720px){main{display:block;padding:12px 12px 90px}header>div{padding:13px 14px}h1{font-size:19px}nav{position:fixed;bottom:0;top:auto;left:0;right:0;z-index:4;background:#fff;display:flex;flex-direction:row;overflow:auto;border-top:1px solid var(--line);padding:8px 5px max(8px,env(safe-area-inset-bottom));gap:2px}nav button{font-size:12px;text-align:center;flex:1;white-space:nowrap;padding:11px 8px}.card{padding:15px;border-radius:15px}.value{font-size:17px}.grid{gap:8px}th,td{padding:12px 7px}.donut{width:125px;height:125px}.donut span{width:87px;height:87px}}
 .pnl-link{display:flex;align-items:center;gap:8px;background:none;padding:0;border-radius:4px;font-weight:400;text-align:left;font-size:inherit}.pnl-link.green{color:#009d78}.pnl-link.red{color:#d73752}.pnl-link.muted{color:var(--muted)}.pnl-arrow{color:var(--muted);font-size:22px;line-height:1}.pnl-dialog{border:0;border-radius:20px;width:min(560px,calc(100% - 32px));max-height:90dvh;padding:24px;background:#fff;color:#101828;box-shadow:0 12px 60px #10182833;overflow:auto}.pnl-dialog::backdrop{background:#26385270}.pnl-handle{width:44px;height:5px;border-radius:10px;background:#ccd5e3;margin:0 auto 22px}.pnl-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.pnl-head h2{margin:0;font-size:21px}.pnl-close{background:transparent;color:var(--muted);font-size:24px;padding:4px 10px}.pnl-hero{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:12px 0 22px}.pnl-hero .big{margin:0}.pnl-percent{padding:8px 12px;border-radius:10px;font-weight:700;background:#eef2f7;color:var(--muted)}.pnl-percent.green{background:#009d78;color:white}.pnl-percent.red{background:#d73752;color:white}.pnl-detail{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:15px 0;border-bottom:1px solid var(--line)}.pnl-detail span{color:var(--muted)}.pnl-detail b{text-align:right}.pnl-explain{margin-top:18px;background:#f0f5fa;border-radius:12px;padding:14px;line-height:1.55;font-size:14px;color:var(--muted)}.pnl-explain summary{cursor:pointer;font-weight:600;color:#101828}.pnl-explain p{margin:10px 0 0}.pnl-explain b{color:#101828}@media(max-width:720px){.pnl-dialog{position:fixed;inset:auto 0 0;margin:0;width:100%;max-width:none;border-radius:22px 22px 0 0;padding:14px 18px max(24px,env(safe-area-inset-bottom));max-height:88dvh}}
 .asset-period{display:inline-flex;gap:3px;padding:3px;background:#eef2f8;border-radius:10px}.asset-period button{background:transparent;padding:7px 12px;font-size:13px;white-space:nowrap}.asset-period button.active{background:var(--blue);color:#fff}.metric-help{padding:0 3px;background:transparent;color:#64748b;font-size:16px;line-height:1.2;vertical-align:middle}.metric-hint{margin-top:7px;padding:8px;border-radius:7px;background:#fff;color:#49617e;font-size:12px;line-height:1.4}.metric-hint[hidden]{display:none}.rebalance-table th:last-child,.rebalance-table td:last-child{text-align:left}.balance-table table{font-size:12px}.balance-table th,.balance-table td{padding:10px 6px}.balance-table td:last-child,.balance-table th:last-child{text-align:left}.balance-table td:last-child span{font-size:12px;white-space:normal}.balance-table .scroll{margin-top:8px;overscroll-behavior-x:contain}.htx-review-table table{border-collapse:separate;border-spacing:0;font-size:13px}.htx-review-table th,.htx-review-table td{padding:10px 8px}.htx-review-table th{white-space:normal}.htx-review-table th:first-child,.htx-review-table td:first-child{position:sticky;left:0;z-index:1;background:#fff;box-shadow:1px 0 0 var(--line);font-weight:600}.htx-review-table .scroll{overscroll-behavior-x:contain}.htx-review-table small{white-space:nowrap;color:var(--muted)}
+
+.topup-section{border-top:1px solid var(--line);margin-top:20px;padding-top:18px}.topup-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.topup-metrics .value{font-size:clamp(15px,2vw,22px)}.topup-legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;margin:6px 0;color:var(--muted)}.topup-legend span:nth-child(1){color:#3659df}.topup-legend span:nth-child(2){color:#8997ab}.topup-legend span:nth-child(3){color:#008e78}.topup-compact table{table-layout:fixed;white-space:normal;font-size:13px;min-width:460px}.topup-compact th,.topup-compact td{padding:9px 5px;overflow-wrap:anywhere;vertical-align:middle}.topup-compact th:first-child{width:20%}.topup-compact th:last-child{width:25%}.topup-compact .coin{width:22px;height:22px;margin-right:5px;font-size:12px}.topup-compact .scroll{overscroll-behavior-x:contain}.topup-share{height:5px;background:#e5eaf2;border-radius:4px;overflow:hidden;margin:5px 0 0 auto;width:min(100%,90px)}.topup-share i{display:block;height:100%;background:#3659df;border-radius:4px}.topup-share.target i{background:#8997ab}.topup-share.forecast i{background:#008e78}.topup-orders table{min-width:400px}.topup-orders th:first-child{width:23%}.topup-orders th:last-child{width:27%}.topup-excluded{font-size:13px;color:var(--muted);padding-left:22px;line-height:1.6}@media(max-width:520px){.topup-metrics{grid-template-columns:1fr}.topup-compact table{font-size:12px}}
 </style></head><body><header><div><h1>CRYPTO<span style="color:#365eea">PILOT</span></h1><small id="modeLabel">Личный портфель · локальная версия</small><div class="right"><button id="rub" onclick="currency('RUB')">₽ RUB</button> <button id="usdt" onclick="currency('USDT')">₮ USDT</button></div></div></header><div id="serverStatus" role="status" hidden style="max-width:1180px;margin:10px auto;padding:10px 16px;background:#fff;border-radius:10px;color:#365eea"><span id="serverMessage"></span> <small id="statePollMessage" role="status"></small> <button id="serverReload" hidden onclick="loadServer()">Загрузить с сервера</button> <button id="serverExport" hidden onclick="exportPending()">Экспорт несохранённых данных</button> <button id="legacyExport" hidden onclick="exportLegacy()">Экспорт старой локальной копии</button></div><div id="marketStatus" role="status" hidden style="max-width:1180px;margin:10px auto;padding:10px 16px;background:#fff;border-radius:10px;color:#365eea"></div><main><nav id="nav"></nav><section id="view"></section></main><dialog id="pnlDialog" class="pnl-dialog" aria-labelledby="pnlTitle" onclick="if(event.target===this){const r=this.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)this.close()}"></dialog><script>
 'use strict';
 const defaultCoins=['BTC','ETH','SOL','GRAM','ZRO','S','ARB','USDT'],colors=['#f7931a','#6875dd','#18b995','#39a9e9','#26384d','#d16eac','#4477b9','#26a17b'];
@@ -225,28 +227,75 @@ function htxTopupChange(key,value){
   if(!Object.hasOwn(htxTopupInput,key))return;
   htxTopupInput[key]=value;refreshHtxTopup();
 }
-function htxTopupResult(){
-  if(!ready||pending)return '<p class="notice">Сначала загрузите сохранённые настройки портфеля.</p>';
-  if(!htxBalance||performance.now()>=htxBalance.expires)return '<p class="notice">Свежий баланс недоступен. Расчёт приостановлен.</p>';
-  if(!htxRules||performance.now()>=htxRules.expires)return '<p class="notice">Актуальные торговые ограничения HTX недоступны. Расчёт покупок приостановлен.</p>';
+function htxTopupContext(){
+  if(!ready||pending)return {error:'Сначала загрузите сохранённые настройки портфеля.'};
+  if(!htxBalance||performance.now()>=htxBalance.expires)return {error:'Свежий баланс недоступен. Расчёт приостановлен.'};
+  if(!htxRules||performance.now()>=htxRules.expires)return {error:'Актуальные торговые ограничения HTX недоступны. Расчёт покупок приостановлен.'};
   const p=htxTopupInput,fx=currentFx(),manual=p.p2p.trim()!==''?Number(p.p2p):null,rate=manual===null?fx:manual;
-  if(p.currency==='RUB'&&(!Number.isFinite(rate)||rate<=0))return '<p class="notice">Укажите положительный курс P2P или дождитесь курса ЦБ РФ.</p>';
-  if(s.currency==='RUB'&&(!Number.isFinite(fx)||fx<=0))return '<p class="notice">Актуальный справочный курс недоступен для оценки в RUB.</p>';
-  if(!p.amount.trim())return '<p class="muted">Введите сумму новых средств для расчёта.</p>';
-  if(!p.fee.trim()||!p.minimum.trim())return '<p class="notice">Укажите комиссию и минимальную сумму.</p>';
+  if(p.currency==='RUB'&&(!Number.isFinite(rate)||rate<=0))return {error:'Укажите положительный курс P2P или дождитесь курса ЦБ РФ.'};
+  if(s.currency==='RUB'&&(!Number.isFinite(fx)||fx<=0))return {error:'Актуальный справочный курс недоступен для оценки в RUB.'};
+  if(!p.amount.trim())return {error:'Введите сумму новых средств для расчёта.'};
+  if(!p.fee.trim()||!p.minimum.trim())return {error:'Укажите комиссию и минимальную сумму.'};
   const model=htxRebalanceModel(htxBalance.rows,s.targets,quote,1);
   const result=htxTopupModel(model,Number(p.amount)/(p.currency==='RUB'?rate:1),Number(p.fee),Number(p.minimum),quote,htxRules.rules);
-  if(result.error)return '<p class="notice">'+esc(result.error)+'</p>';
-  const factor=s.currency==='RUB'?fx:1,amount=n=>htxLiveNumber(n*factor,'value');
-  const rows=result.rows.map(x=>{
-    const rule=htxRules.rules[x.a],q=x.gross>0?esc(x.gross.toFixed(rule.vp))+' USDT':'—';
-    const estimated=x.gross>0?esc(x.addQty.toFixed(rule.ap)):'—';
-    const bar=v=>'<div style="background:#e5eaf2;height:5px;border-radius:4px;width:100px;margin:3px 0"><div style="background:#3659df;height:5px;border-radius:4px;width:'+Math.max(0,Math.min(100,v))+'%"></div></div>';
-    return [coin(x.a),htxLiveNumber(x.share,'share')+bar(x.share),esc(f(x.target,6))+'%'+bar(x.target),rule?esc(f(rule.min,12))+' USDT':'—',q,estimated,amount(x.after),htxLiveNumber(x.afterShare,'share')+bar(x.afterShare),esc(x.reason||'—')];
-  });
-  return '<p class="muted">Правила HTX: '+esc(new Date(htxRules.observed*1000).toLocaleString('ru-RU'))+' · '+Object.keys(htxRules.rules).length+' пар. Получено новых средств: '+esc(f(result.budget,8))+' USDT.</p><div class="grid" style="margin-top:15px">'+metric('Стоимость после пополнения',amount(result.future))+metric('Расчётные комиссии',amount(result.fees))+metric('Бюджет покупок',amount(result.spent))+metric('Новые средства, оставшиеся в USDT',esc(f(result.cash,8))+' USDT')+metric('Нижняя граница пополнения для долей не выше цели +0,5 п.п.',amount(result.lower))+'</div><p class="muted">Нижняя граница — от текущего баланса, без комиссий и ограничений; не гарантирует достижение всех целей и не является дополнительной суммой сверх введённой.</p><div class="balance-table">'+table(['Актив','Факт','Цель','Мин. HTX','Сумма покупки, USDT','Оценка монет после комиссии','Стоимость после','Доля после','Примечание'],rows)+'</div>'+(p.currency==='RUB'?'<p class="muted">Курс получения USDT: '+esc(f(rate,6))+' ₽/USDT ('+(manual===null?'справочный ЦБ, USDT≈USD':'введённый P2P')+').</p>':'')+(s.currency==='RUB'?'<p class="muted">Рыночная оценка RUB: справочный курс ЦБ РФ '+esc(f(fx,4))+' ₽/USD.</p>':'');
+  if(result.error)return {error:result.error};
+  return {result,p,fx,manual,rate};
 }
-function refreshHtxTopup(){const el=$('htxTopupResult');if(el){const scroll=el.querySelector('.scroll')?.scrollLeft??0;el.innerHTML=htxTopupResult();const next=el.querySelector('.scroll');if(next)next.scrollLeft=scroll;}}
+
+function htxTopupDeviation(rows){
+  const before=rows.reduce((n,x)=>n+Math.abs(x.share-x.target),0)/2;
+  const after=rows.reduce((n,x)=>n+Math.abs(x.afterShare-x.target),0)/2;
+  return {before,after,improvement:before-after};
+}
+function htxTopupPurchases(result){
+  return result.rows.filter(x=>x.gross>0).sort((a,b)=>b.gross-a.gross||a.a.localeCompare(b.a));
+}
+function htxTopupPlanText(context){
+  const {result,p,rate,manual}=context;
+  const lines=htxTopupPurchases(result).map(x=>x.a+'/USDT — '+x.gross.toFixed(x.rule.vp)+' USDT');
+  if(!lines.length)return '';
+  return ['CRYPTOPILOT · HTX спот · расчётный план (не ордера)',
+    'Баланс: '+new Date(htxBalance.observed).toISOString(),
+    'Правила HTX: '+new Date(htxRules.observed*1000).toISOString(),
+    'Новые средства: '+f(result.budget,12)+' USDT; условная комиссия: '+f(Number(p.fee),8)+'%',
+    ...(p.currency==='RUB'?['Курс получения: '+f(rate,8)+' RUB/USDT ('+(manual===null?'справочный':'введённый P2P')+')']:[]),
+    ...lines,'Всего покупок: '+f(result.spent,12)+' USDT',
+    'Остаток новых средств: '+f(result.cash,12)+' USDT',
+    'Перед ручным использованием проверьте цены, правила и комиссии HTX.'].join('\n');
+}
+async function copyHtxTopupPlan(button){
+  const context=htxTopupContext(),shown=decodeURIComponent(button.dataset.plan||'');
+  if(context.error||!shown||htxTopupPlanText(context)!==shown){
+    refreshHtxTopup();alert('Расчёт изменился или устарел. Проверьте обновлённый план и повторите копирование.');return;
+  }
+  try{
+    if(!navigator.clipboard||!navigator.clipboard.writeText)throw Error('Clipboard unavailable');
+    await navigator.clipboard.writeText(shown);
+    const status=$('htxTopupCopyStatus');if(status)status.textContent='План скопирован.';
+  }catch{window.prompt('Автоматическое копирование недоступно. Скопируйте текст вручную:',shown);}
+}
+function htxTopupShare(v,kind){
+  const width=Math.max(0,Math.min(100,v));
+  return htxLiveNumber(v,'share')+'<div class="topup-share '+kind+'" aria-hidden="true"><i style="width:'+width+'%"></i></div>';
+}
+function htxTopupResult(){
+  const context=htxTopupContext();
+  if(context.error)return '<p class="notice">'+esc(context.error)+'</p>';
+  const {result,p,fx,manual,rate}=context;
+  const factor=s.currency==='RUB'?fx:1,amount=n=>htxLiveNumber(n*factor,'value');
+  const pp=n=>esc(f(n,2))+' п.п.';
+  const d=htxTopupDeviation(result.rows);
+  const rows=result.rows.map(x=>[coin(x.a),htxTopupShare(x.share,'actual'),htxTopupShare(x.target,'target'),htxTopupShare(x.afterShare,'forecast'),amount(x.after)]);
+  const purchases=htxTopupPurchases(result);
+  const plan=htxTopupPlanText(context);
+  const purchaseRows=purchases.map(x=>[coin(x.a),esc(x.gross.toFixed(x.rule.vp)),esc(f(x.rule.min,12)),esc(x.addQty.toFixed(x.rule.ap))]);
+  const excluded=result.rows.filter(x=>x.reason).map(x=>'<li><b>'+esc(x.a)+'</b> — '+esc(x.reason)+'</li>').join('');
+  const summary='<p class="muted">Правила HTX: '+esc(new Date(htxRules.observed*1000).toLocaleString('ru-RU'))+' · '+Object.keys(htxRules.rules).length+' пар. Получено новых средств: '+esc(f(result.budget,8))+' USDT.</p><div class="grid" style="margin-top:15px">'+metric('Стоимость после пополнения',amount(result.future))+metric('Расчётные комиссии',amount(result.fees))+metric('Бюджет покупок',amount(result.spent))+metric('Новые средства, оставшиеся в USDT',esc(f(result.cash,8))+' USDT')+metric('Нижняя граница пополнения для долей не выше цели +0,5 п.п.',amount(result.lower))+'</div><p class="muted">Нижняя граница — от текущего баланса, без комиссий и ограничений; не гарантирует достижение всех целей и не является дополнительной суммой сверх введённой.</p>';
+  const comparison='<div class="topup-section"><h3>Отклонение от целевых долей</h3><div class="topup-metrics">'+metric('До пополнения',pp(d.before))+metric('После пополнения',pp(d.after))+metric('Снижение отклонения',pp(d.improvement),d.improvement>0?'green':d.improvement<0?'red':'')+'</div><p class="muted">Показатель — половина суммы абсолютных отклонений всех долей от целей. Меньше — ближе к целевой структуре.</p><h3>Факт · цель · прогноз</h3><div class="topup-legend"><span>● Факт</span><span>● Цель</span><span>● Прогноз</span></div><div class="topup-compact">'+table(['Актив','Факт','Цель','После','Стоимость после'],rows)+'</div></div>';
+  const buyPlan='<div class="topup-section"><h3>Расчётный план покупок · HTX</h3>'+(purchases.length?'<div class="topup-compact topup-orders">'+table(['Актив','Сумма, USDT','Мин. HTX, USDT','Оценка монет'],purchaseRows)+'</div><p class="muted">Суммы заявок в USDT, независимо от валюты отображения. Монеты оценены после условной комиссии.</p><button type="button" class="primary" data-plan="'+esc(encodeURIComponent(plan))+'" onclick="copyHtxTopupPlan(this)">Копировать план покупок</button> <span class="muted" id="htxTopupCopyStatus" role="status"></span>':'<p class="notice">Нет покупок, удовлетворяющих текущим ограничениям.</p>')+(excluded?'<h3 style="margin-top:16px">Исключённые покупки</h3><ul class="topup-excluded">'+excluded+'</ul>':'')+'</div>';
+  return summary+comparison+buyPlan+(p.currency==='RUB'?'<p class="muted">Курс получения USDT: '+esc(f(rate,6))+' ₽/USDT ('+(manual===null?'справочный ЦБ, USDT≈USD':'введённый P2P')+').</p>':'')+(s.currency==='RUB'?'<p class="muted">Рыночная оценка RUB: справочный курс ЦБ РФ '+esc(f(fx,4))+' ₽/USD.</p>':'');
+}
+function refreshHtxTopup(){const el=$('htxTopupResult');if(el){const scrolls=[...el.querySelectorAll('.scroll')].map(x=>x.scrollLeft),focused=el.contains(document.activeElement)&&document.activeElement.matches('button[data-plan]');el.innerHTML=htxTopupResult();el.querySelectorAll('.scroll').forEach((x,i)=>x.scrollLeft=scrolls[i]??0);if(focused)el.querySelector('button[data-plan]')?.focus({preventScroll:true});}}
 function htxTopupCard(){
   const p=htxTopupInput;
   const field=(id,key,label,extra='')=>'<div><label for="'+id+'">'+label+'</label><input id="'+id+'" type="number" min="0" step="any" '+extra+' value="'+esc(p[key])+'" oninput="htxTopupChange(\''+key+'\',this.value)"></div>';
