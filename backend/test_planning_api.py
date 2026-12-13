@@ -9,7 +9,8 @@ from unittest.mock import patch, MagicMock
 from fastapi import HTTPException
 from pydantic import ValidationError
 from planning_api import (Plan, amounts, same_plan, get_plan, ExecutionConfirmation,
-                          post_execution_confirmation, save_execution_confirmation)
+                          post_execution_confirmation, save_execution_confirmation,
+                          PlanCancellation, save_plan_cancellation)
 from main import app
 from uuid import UUID
 from fastapi import Response
@@ -164,6 +165,64 @@ class PlanningTests(unittest.TestCase):
             self.assertEqual(auth.call_args.kwargs, {"write":True})
             self.assertEqual(response.headers["cache-control"], "no-store")
             save.assert_called_once()
+
+    def test_cancellation_validation(self):
+        valid = {"action":"cancel","reason":" explicit ","confirm":True}
+        self.assertEqual(PlanCancellation.model_validate(valid).reason, "explicit")
+        for change in ({"action":"delete"}, {"confirm":False}, {"confirm":"true"},
+                       {"reason":" \t "}, {"reason":"x"*1001}, {"execution_id":"123"},
+                       {"reason":"a\x00b"}):
+            with self.subTest(change=change), self.assertRaises(ValidationError):
+                PlanCancellation.model_validate({**valid, **change})
+
+    def test_cancellation_db(self):
+        plan_id = UUID(example()["plan_id"])
+        data = PlanCancellation(action="cancel",reason="explicit",confirm=True)
+        with patch("planning_api.psycopg.connect") as db:
+            cur = db.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+            for status in ("CANCELLED","ALREADY_CANCELLED"):
+                result = {"result":status,"plan_id":str(plan_id),"reason":"explicit"}
+                cur.fetchone.return_value = {"result":result}
+                self.assertEqual(save_plan_cancellation(plan_id,data), result)
+                cur.execute.assert_any_call("SELECT cryptopilot_planning.owner_cancel_plan(%s,%s) AS result",
+                                            (plan_id,"explicit"))
+
+    def test_cancellation_http(self):
+        plan_id = UUID(example()["plan_id"])
+        valid = {"action":"cancel","reason":"explicit","confirm":True}
+        async def invoke(payload, response):
+            async def receive():
+                return {"type":"http.request","body":json.dumps(payload).encode(),"more_body":False}
+            return await post_execution_confirmation(plan_id,Request({"type":"http"},receive),response)
+        with patch("planning_api.authorize",side_effect=HTTPException(403)), patch("planning_api.save_plan_cancellation") as save:
+            with self.assertRaises(HTTPException) as exc:
+                asyncio.run(invoke(valid,Response()))
+            self.assertEqual(exc.exception.status_code,403)
+            save.assert_not_called()
+        with patch("planning_api.authorize") as auth, patch("planning_api.save_plan_cancellation",return_value={"result":"CANCELLED"}) as save, patch("planning_api.save_execution_confirmation") as link:
+            for bad in ({**valid,"confirm":False},{**valid,"execution_id":"123"}):
+                with self.assertRaises(HTTPException) as exc:
+                    asyncio.run(invoke(bad,Response()))
+                self.assertEqual(exc.exception.status_code,422)
+            save.assert_not_called()
+            response = Response()
+            self.assertEqual(asyncio.run(invoke(valid,response))["result"],"CANCELLED")
+            self.assertEqual(auth.call_args.kwargs,{"write":True})
+            self.assertEqual(response.headers["cache-control"],"no-store")
+            save.assert_called_once()
+            link.assert_not_called()
+
+    def test_lifecycle_opt_in(self):
+        plan_id = UUID(example()["plan_id"])
+        state = {"scope":"owner_confirmed_links_only","status":"CANCELLED"}
+        cancellation = {"reason":"explicit","cancelled_at":"2026-01-01T00:00:00Z"}
+        with patch("planning_api.authorize"), patch("planning_api.psycopg.connect") as db, patch("planning_api.select_one",side_effect=lambda *a: {"plan_id":plan_id}):
+            cur = db.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+            cur.fetchone.return_value = {"lifecycle":state,"cancellation":cancellation}
+            result = get_plan(plan_id,MagicMock(),Response(),lifecycle=True)
+            self.assertEqual(result["lifecycle"],state)
+            self.assertEqual(result["cancellation"],cancellation)
+            self.assertNotIn("lifecycle",get_plan(plan_id,MagicMock(),Response()))
 
     def test_routes(self):
         # Use the public OpenAPI builder, including lazily included routers.
