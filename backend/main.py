@@ -12,6 +12,8 @@ from state_api import router as state_router, authorize, DSN
 
 app = FastAPI(title="CRYPTOPILOT", docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(state_router)
+from planning_api import router as planning_router
+app.include_router(planning_router)
 
 @app.get("/health")
 def health():
