@@ -92,8 +92,9 @@ BEGIN
        OR EXISTS(SELECT 1 FROM jsonb_array_elements(r->'candidates') x(item) WHERE x.item->>'execution_id'=g)
     THEN RAISE EXCEPTION 'Candidate filtering failed'; END IF;
     IF cryptopilot_planning.owner_confirm_execution(a,f,'synthetic') <> 'OWNER_CONFIRMED'
-       OR cryptopilot_planning.owner_confirm_execution(a,f,'synthetic') <> 'ALREADY_CONFIRMED'
-    THEN RAISE EXCEPTION 'Confirmation or retry failed'; END IF;
+    THEN RAISE EXCEPTION 'Confirmation failed'; END IF;
+    IF cryptopilot_planning.owner_confirm_execution(a,f,'synthetic') <> 'ALREADY_CONFIRMED'
+    THEN RAISE EXCEPTION 'Retry failed'; END IF;
     BEGIN
         PERFORM cryptopilot_planning.owner_confirm_execution(b,f,'synthetic');
         RAISE EXCEPTION 'Duplicate attribution accepted';
