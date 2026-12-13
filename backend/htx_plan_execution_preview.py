@@ -304,6 +304,111 @@ def load_evidence():
     return 0
 
 
+
+def match_candidates(plans, fills, links, cancelled):
+    """Whole-fill candidates only; never infer owner intent from timing."""
+    result = []
+    for row in sorted(fills, key=lambda x: (x[3], x[0])):
+        fid, oid, asset, when = row[:4]
+        eligible = sorted(str(pid) for pid, created, assets in plans
+                          if created <= when and asset in assets
+                          and str(pid) not in cancelled)
+        linked = links.get(fid)
+        status = ("OWNER_CONFIRMED" if linked is not None else
+                  "NO_CANDIDATE" if not eligible else
+                  "SINGLE_CANDIDATE" if len(eligible) == 1 else "AMBIGUOUS")
+        result.append((row, status, eligible, linked))
+    return result
+
+
+def matching_self_test():
+    t = datetime(2026,1,1,tzinfo=UTC)
+    plans = [("a",t,{"BTC"}),("b",t+timedelta(seconds=2),{"BTC","ETH"}),
+             ("c",t,{"SOL"}),("d",t,{"BTC"})]
+    def fill(fid, asset, seconds):
+        return (fid,"10",asset,t+timedelta(seconds=seconds))
+    out = match_candidates(plans,[fill("1","BTC",-1),fill("2","BTC",1),
+        fill("3","BTC",3),fill("4","SOL",3),fill("5","ETH",3)],
+        {"5":"b"},{"c","d"})
+    assert [x[1] for x in out] == ["NO_CANDIDATE","SINGLE_CANDIDATE",
+        "AMBIGUOUS","NO_CANDIDATE","OWNER_CONFIRMED"]
+    assert out[1][2]==["a"] and out[2][2]==["a","b"] and out[4][3]=="b"
+    print("MATCHING SELF TEST: OK")
+
+
+def match_preview():
+    import psycopg
+    raw = sys.stdin.buffer.read(8*1024*1024+1)
+    require(len(raw)<=8*1024*1024, "evidence too large")
+    doc = json.loads(raw)
+    cutoff, incoming = evidence_rows(doc, datetime.now(UTC))
+    started = utc_value(doc["started"])
+    with psycopg.connect("dbname=cryptopilot_db user=postgres host=/var/run/postgresql connect_timeout=3") as conn:
+        with conn.cursor() as cur:
+            cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            cur.execute("SET LOCAL statement_timeout='10s'")
+            cur.execute("SELECT current_user")
+            require(cur.fetchone()[0]=="postgres", "administrator required")
+            cur.execute("""SELECT plan_id, created_at, snapshot->'purchases'
+                FROM cryptopilot_planning.topup_plans
+                WHERE created_at <= %s ORDER BY created_at,plan_id LIMIT 1001""",(started,))
+            plans = cur.fetchall()
+            require(len(plans)<=1000, "plan history safety limit")
+            parsed = []
+            for pid, created, purchases in plans:
+                require(isinstance(purchases,list) and bool(purchases), "invalid plan purchases")
+                assets = [p["asset"] for p in purchases]
+                require(all(isinstance(a,str) and ASSET.fullmatch(a) for a in assets)
+                        and len(set(assets))==len(assets), "invalid plan assets")
+                parsed.append((pid,created,set(assets)))
+            cur.execute("SELECT plan_id FROM cryptopilot_execution.plan_cancellations")
+            cancelled = {str(x[0]) for x in cur.fetchall()}
+            cur.execute("""SELECT execution_id,order_id,asset,executed_at,gross_qty,
+                price_usdt,quote_amount_usdt,fee_qty,fee_asset
+                FROM cryptopilot_execution.fills
+                WHERE executed_at BETWEEN %s AND %s LIMIT 10001""",(cutoff,started))
+            stored = cur.fetchall()
+            require(len(stored)<=10000, "stored fill safety limit")
+            by_id = {x[0]:x for x in stored}
+            for row in incoming:
+                require(any(cutoff<=created<=row[3] and row[2] in assets
+                            for _,created,assets in parsed), "fresh fill has no scan-scope plan")
+                if row[0] in by_id:
+                    require(by_id[row[0]]==row, "stored evidence conflict")
+                else:
+                    # Check IDs outside the requested time range as well.
+                    cur.execute("SELECT EXISTS (SELECT 1 FROM cryptopilot_execution.fills WHERE execution_id=%s)",(row[0],))
+                    require(not cur.fetchone()[0], "stored evidence outside scope conflicts")
+                    by_id[row[0]]=row
+            require(len(by_id)<=10000, "combined fill safety limit")
+            cur.execute("""SELECT l.execution_id,l.plan_id
+                FROM cryptopilot_execution.plan_fill_links l
+                JOIN cryptopilot_execution.fills f USING(execution_id)
+                WHERE f.executed_at BETWEEN %s AND %s""",(cutoff,started))
+            links = {fid:str(pid) for fid,pid in cur.fetchall()}
+            result = match_candidates(parsed,by_id.values(),links,cancelled)
+    print("===== PLAN MATCHING PREVIEW =====")
+    print("Scope UTC:",cutoff.isoformat(),"to",started.isoformat())
+    print("Plans considered:",len(parsed))
+    print("Cancelled plans excluded from new candidates:",sum(str(p[0]) in cancelled for p in parsed))
+    print("Fresh verified fills:",len(incoming))
+    print("Stored fills in scope:",len(stored))
+    counts = defaultdict(int)
+    for row,status,eligible,linked in result:
+        counts[status]+=1
+        print(row[2],"fill",row[0],"order",row[1],row[3].isoformat(),
+              "quote USDT",format(row[6],"f"),status,
+              "candidate plans",",".join(eligible) or "-",
+              "confirmed plan",linked or "-")
+    for status in ("NO_CANDIDATE","SINGLE_CANDIDATE","AMBIGUOUS","OWNER_CONFIRMED"):
+        print(status+":",counts[status])
+    print("Candidate status is not confirmation; no amount or time heuristic approves a link.")
+    print("Recent scoped evidence only; older plans considered for ambiguity, not fully scanned.")
+    print("No database writes, no plan attribution, no exchange orders.")
+    print("PLAN MATCHING PREVIEW: OK")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--days", type=int, choices=range(1,8), default=2)
@@ -311,11 +416,15 @@ def main():
     mode.add_argument("--self-test", action="store_true")
     mode.add_argument("--evidence-json", action="store_true")
     mode.add_argument("--load-evidence", action="store_true")
+    mode.add_argument("--match-preview", action="store_true")
     args = parser.parse_args()
     if args.self_test:
         self_test()
+        matching_self_test()
         return 0
     try:
+        if args.match_preview:
+            return match_preview()
         if args.load_evidence:
             return load_evidence()
         if args.evidence_json:
