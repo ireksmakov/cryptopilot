@@ -147,32 +147,80 @@ function htxRebalanceModel(balances, targets, priceFor, factor){
   rows.sort((a,b)=>b.value-a.value||b.target-a.target||a.a.localeCompare(b.a));
   return {total,rows};
 }
-function htxTopupModel(model,budget,feePercent,minimum,priceFor){
+function htxTopupModel(model,budget,feePercent,minimum,priceFor,rules){
   if(model.error)return {error:model.error};
   if(!Number.isFinite(budget)||budget<=0||budget>1e9)return {error:'Введите положительную сумму пополнения.'};
   if(!Number.isFinite(feePercent)||feePercent<0||feePercent>=100||!Number.isFinite(minimum)||minimum<0||minimum>1e9)return {error:'Проверьте комиссию и минимальную сумму.'};
   const base=model.total+budget;
-  const rows=model.rows.map(x=>({...x,deficit:Math.max(0,base*x.target/100-x.value),gross:0,net:0,fee:0,skipped:false}));
-  if(!rows.some(x=>x.a==='USDT'))rows.push({a:'USDT',value:0,target:0,share:0,deficit:0,gross:0,net:0,fee:0,skipped:false});
+  const rows=model.rows.map(x=>({...x,deficit:Math.max(0,base*x.target/100-x.value),gross:0,net:0,fee:0,reason:'',addQty:0}));
+  if(!rows.some(x=>x.a==='USDT'))rows.push({a:'USDT',value:0,target:0,share:0,deficit:0,gross:0,net:0,fee:0,reason:'',addQty:0});
   const sum=rows.reduce((n,x)=>n+x.deficit,0);
   if(!Number.isFinite(sum)||sum<=0)return {error:'Не удалось распределить пополнение.'};
+  const cashRow=rows.find(x=>x.a==='USDT');
+  const reserve=budget*cashRow.deficit/sum;
+  const floor=(v,p)=>Math.floor(v*10**p)/10**p;
+  let active=[];
   for(const x of rows){
     if(x.a==='USDT'||x.deficit<=0)continue;
-    const gross=budget*x.deficit/sum,net=gross*(1-feePercent/100);
-    if(net<minimum){x.skipped=true;continue;}
+    const rule=Object.hasOwn(rules,x.a)?rules[x.a]:null;
     const price=priceFor(x.a);
-    if(!Number.isFinite(price)||price<=0)return {error:'Нет актуальной цены для расчётной покупки: '+x.a};
-    x.gross=gross;x.net=net;x.fee=gross-net;x.addQty=net/price;
-    if(!Number.isFinite(x.addQty))return {error:'Некорректное количество: '+x.a};
+    if(!rule||!Number.isFinite(price)||price<=0){x.reason='Нет актуальных правил или цены';continue;}
+    x.rule=rule;x.price=price;x.min=Math.max(minimum,rule.min);
+    x.cap=Math.min(x.deficit,rule.max);
+    if(floor(x.cap,rule.vp)<x.min){x.reason='Дефицит меньше минимума';continue;}
+    active.push(x);
+  }
+  // Weighted redistribution with caps; remove the smallest infeasible allocation first.
+  while(active.length){
+    let left=budget-reserve;
+    const allocations=new Map();
+    let pool=active.slice();
+    while(pool.length&&left>0){
+      const weight=pool.reduce((n,x)=>n+x.deficit,0);
+      const capped=pool.filter(x=>left*x.deficit/weight>=x.cap);
+      if(!capped.length){for(const x of pool)allocations.set(x,left*x.deficit/weight);break;}
+      for(const x of capped){allocations.set(x,x.cap);left-=x.cap;}
+      pool=pool.filter(x=>!capped.includes(x));
+    }
+    const failed=active.filter(x=>floor(allocations.get(x)||0,x.rule.vp)<x.min)
+      .sort((a,b)=>(allocations.get(a)||0)/a.min-(allocations.get(b)||0)/b.min||a.a.localeCompare(b.a));
+    if(failed.length){failed[0].reason='Ниже минимума; бюджет перераспределён';active=active.filter(x=>x!==failed[0]);continue;}
+    for(const x of active){
+      x.gross=floor(allocations.get(x)||0,x.rule.vp);
+      x.fee=x.gross*feePercent/100;x.net=x.gross-x.fee;
+      x.addQty=x.net/x.price;
+      if(!Number.isFinite(x.addQty))return {error:'Некорректное количество: '+x.a};
+    }
+    break;
   }
   const spent=rows.reduce((n,x)=>n+x.gross,0),fees=rows.reduce((n,x)=>n+x.fee,0);
+  if(spent>budget+1e-8)return {error:'Нарушение бюджета.'};
   const cash=Math.max(0,budget-spent),future=base-fees;
-  const cashRow=rows.find(x=>x.a==='USDT');cashRow.net=cash;cashRow.addQty=cash;
+  cashRow.net=cash;cashRow.addQty=cash;
   for(const x of rows){x.after=x.value+x.net;x.afterShare=x.after/future*100;}
-  return {rows,fees,cash,future,budget,spent};
+  const lower=Math.max(0,...rows.map(x=>x.value/Math.min(1,(x.target+0.5)/100)-model.total));
+  return {rows,fees,cash,future,budget,spent,lower};
 }
 
-let htxTopupInput={amount:'',currency:'USDT',fee:'0.2',minimum:'0'};
+let htxRules=null,htxRulesBusy=false;
+async function refreshHtxRules(){
+  if(!serverMode||htxRulesBusy)return;
+  htxRulesBusy=true;
+  try{
+    const res=await fetch('/htx-public-rules.json',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(12000)});
+    if(!res.ok)throw Error('HTTP');
+    const data=await res.json(),age=Date.now()/1000-data.observed_at;
+    if(data.exchange!=='HTX'||!['/v1/settings/common/market-symbols','/v1/common/symbols'].includes(data.source)||!Number.isFinite(age)||age< -60||age>=1800||!data.rules||typeof data.rules!=='object')throw Error('Invalid rules');
+    const rules=Object.create(null);
+    for(const [a,r] of Object.entries(data.rules)){
+      if(isAsset(a)&&r&&Number.isFinite(r.min)&&Number.isFinite(r.max)&&r.min>0&&r.max>=r.min&&Number.isInteger(r.vp)&&r.vp>=0&&r.vp<=12&&Number.isInteger(r.ap)&&r.ap>=0&&r.ap<=12)rules[a]=r;
+    }
+    if(!['BTC','ETH','SOL'].every(a=>Object.hasOwn(rules,a)))throw Error('Missing rules');
+    htxRules={rules,observed:data.observed_at,expires:performance.now()+Math.min(1800,1800-age)*1000};
+  }catch{htxRules=null;}
+  finally{htxRulesBusy=false;refreshHtxTopup();}
+}
+let htxTopupInput={amount:'',currency:'USDT',fee:'0.2',minimum:'0',p2p:''};
 function htxTopupChange(key,value){
   if(!Object.hasOwn(htxTopupInput,key))return;
   htxTopupInput[key]=value;refreshHtxTopup();
@@ -180,21 +228,29 @@ function htxTopupChange(key,value){
 function htxTopupResult(){
   if(!ready||pending)return '<p class="notice">Сначала загрузите сохранённые настройки портфеля.</p>';
   if(!htxBalance||performance.now()>=htxBalance.expires)return '<p class="notice">Свежий баланс недоступен. Расчёт приостановлен.</p>';
-  const fx=currentFx(),needsFx=htxTopupInput.currency==='RUB'||s.currency==='RUB';
-  if(needsFx&&(!Number.isFinite(fx)||fx<=0))return '<p class="notice">Актуальный справочный курс недоступен.</p>';
-  if(!htxTopupInput.amount.trim())return '<p class="muted">Введите сумму новых средств для расчёта.</p>';
-  if(!htxTopupInput.fee.trim()||!htxTopupInput.minimum.trim())return '<p class="notice">Укажите комиссию и минимальную сумму.</p>';
+  if(!htxRules||performance.now()>=htxRules.expires)return '<p class="notice">Актуальные торговые ограничения HTX недоступны. Расчёт покупок приостановлен.</p>';
+  const p=htxTopupInput,fx=currentFx(),manual=p.p2p.trim()!==''?Number(p.p2p):null,rate=manual===null?fx:manual;
+  if(p.currency==='RUB'&&(!Number.isFinite(rate)||rate<=0))return '<p class="notice">Укажите положительный курс P2P или дождитесь курса ЦБ РФ.</p>';
+  if(s.currency==='RUB'&&(!Number.isFinite(fx)||fx<=0))return '<p class="notice">Актуальный справочный курс недоступен для оценки в RUB.</p>';
+  if(!p.amount.trim())return '<p class="muted">Введите сумму новых средств для расчёта.</p>';
+  if(!p.fee.trim()||!p.minimum.trim())return '<p class="notice">Укажите комиссию и минимальную сумму.</p>';
   const model=htxRebalanceModel(htxBalance.rows,s.targets,quote,1);
-  const result=htxTopupModel(model,Number(htxTopupInput.amount)/(htxTopupInput.currency==='RUB'?fx:1),Number(htxTopupInput.fee),Number(htxTopupInput.minimum),quote);
+  const result=htxTopupModel(model,Number(p.amount)/(p.currency==='RUB'?rate:1),Number(p.fee),Number(p.minimum),quote,htxRules.rules);
   if(result.error)return '<p class="notice">'+esc(result.error)+'</p>';
   const factor=s.currency==='RUB'?fx:1,amount=n=>htxLiveNumber(n*factor,'value');
-  const rows=result.rows.map(x=>[coin(x.a),htxLiveNumber(x.share,'share'),esc(f(x.target,6))+'%',amount(x.gross),x.a==='USDT'?'—':x.skipped?'<small>Ниже введённого минимума</small>':x.net>0?compactBalance(x.addQty):'—',amount(x.after),htxLiveNumber(x.afterShare,'share')]);
-  return '<div class="grid" style="margin-top:15px">'+metric('Стоимость после пополнения',amount(result.future))+metric('Расчётные комиссии',amount(result.fees))+metric('Бюджет покупок с комиссией',amount(result.spent))+metric('Новые средства, оставшиеся в USDT',amount(result.cash))+'</div><div class="balance-table">'+table(['Актив','Факт','Цель','Бюджет покупки с комиссией','Прирост монет','Стоимость после','Доля после'],rows)+'</div>'+(needsFx?'<p class="muted">RUB: справочный курс ЦБ РФ '+esc(f(fx,4))+' ₽/USD, USDT≈USD. Фактическое P2P-пополнение может отличаться.</p>':'');
+  const rows=result.rows.map(x=>{
+    const rule=htxRules.rules[x.a],q=x.gross>0?esc(x.gross.toFixed(rule.vp))+' USDT':'—';
+    const estimated=x.gross>0?esc(x.addQty.toFixed(rule.ap)):'—';
+    const bar=v=>'<div style="background:#e5eaf2;height:5px;border-radius:4px;width:100px;margin:3px 0"><div style="background:#3659df;height:5px;border-radius:4px;width:'+Math.max(0,Math.min(100,v))+'%"></div></div>';
+    return [coin(x.a),htxLiveNumber(x.share,'share')+bar(x.share),esc(f(x.target,6))+'%'+bar(x.target),rule?esc(f(rule.min,12))+' USDT':'—',q,estimated,amount(x.after),htxLiveNumber(x.afterShare,'share')+bar(x.afterShare),esc(x.reason||'—')];
+  });
+  return '<p class="muted">Правила HTX: '+esc(new Date(htxRules.observed*1000).toLocaleString('ru-RU'))+' · '+Object.keys(htxRules.rules).length+' пар. Получено новых средств: '+esc(f(result.budget,8))+' USDT.</p><div class="grid" style="margin-top:15px">'+metric('Стоимость после пополнения',amount(result.future))+metric('Расчётные комиссии',amount(result.fees))+metric('Бюджет покупок',amount(result.spent))+metric('Новые средства, оставшиеся в USDT',esc(f(result.cash,8))+' USDT')+metric('Нижняя граница пополнения для долей не выше цели +0,5 п.п.',amount(result.lower))+'</div><p class="muted">Нижняя граница — от текущего баланса, без комиссий и ограничений; не гарантирует достижение всех целей и не является дополнительной суммой сверх введённой.</p><div class="balance-table">'+table(['Актив','Факт','Цель','Мин. HTX','Сумма покупки, USDT','Оценка монет после комиссии','Стоимость после','Доля после','Примечание'],rows)+'</div>'+(p.currency==='RUB'?'<p class="muted">Курс получения USDT: '+esc(f(rate,6))+' ₽/USDT ('+(manual===null?'справочный ЦБ, USDT≈USD':'введённый P2P')+').</p>':'')+(s.currency==='RUB'?'<p class="muted">Рыночная оценка RUB: справочный курс ЦБ РФ '+esc(f(fx,4))+' ₽/USD.</p>':'');
 }
-function refreshHtxTopup(){const el=$('htxTopupResult');if(el)el.innerHTML=htxTopupResult();}
+function refreshHtxTopup(){const el=$('htxTopupResult');if(el){const scroll=el.querySelector('.scroll')?.scrollLeft??0;el.innerHTML=htxTopupResult();const next=el.querySelector('.scroll');if(next)next.scrollLeft=scroll;}}
 function htxTopupCard(){
   const p=htxTopupInput;
-  return card('Калькулятор пополнения · без продаж','<div class="grid"><div><label for="htxTopupAmount">Сумма новых средств</label><input id="htxTopupAmount" type="number" min="0" step="any" value="'+esc(p.amount)+'" oninput="htxTopupChange(\'amount\',this.value)"></div><div><label for="htxTopupCurrency">Валюта пополнения</label><select id="htxTopupCurrency" onchange="htxTopupChange(\'currency\',this.value)"><option value="USDT" '+(p.currency==='USDT'?'selected':'')+'>USDT</option><option value="RUB" '+(p.currency==='RUB'?'selected':'')+'>RUB</option></select></div><div><label for="htxTopupFee">Условная комиссия, % от бюджета покупки</label><input id="htxTopupFee" type="number" min="0" max="99.99" step="any" value="'+esc(p.fee)+'" oninput="htxTopupChange(\'fee\',this.value)"></div><div><label for="htxTopupMinimum">Минимум покупки без комиссии, USDT</label><input id="htxTopupMinimum" type="number" min="0" step="any" value="'+esc(p.minimum)+'" oninput="htxTopupChange(\'minimum\',this.value)"></div></div><div id="htxTopupResult">'+htxTopupResult()+'</div><p class="notice">Модель: бюджет распределяется пропорционально дефицитам относительно стоимости после внесения средств до комиссии. Комиссия вычитается из бюджета каждой покупки. Суммы ниже введённого минимума остаются в USDT без перераспределения. Имеющиеся USDT не расходуются. Введённые комиссия и минимум условны (0 — без фильтра минимума), не проверяются по правилам конкретных пар HTX. Не учтены шаги количества, проскальзывание, ликвидность и затраты P2P. Только сценарий: не создаёт ордера, не сохраняет сделки и не меняет целевые доли.</p>');
+  const field=(id,key,label,extra='')=>'<div><label for="'+id+'">'+label+'</label><input id="'+id+'" type="number" min="0" step="any" '+extra+' value="'+esc(p[key])+'" oninput="htxTopupChange(\''+key+'\',this.value)"></div>';
+  return card('Калькулятор пополнения · без продаж','<div class="grid">'+field('htxTopupAmount','amount','Сумма новых средств')+'<div><label for="htxTopupCurrency">Валюта пополнения</label><select id="htxTopupCurrency" onchange="htxTopupChange(\'currency\',this.value)"><option value="USDT" '+(p.currency==='USDT'?'selected':'')+'>USDT</option><option value="RUB" '+(p.currency==='RUB'?'selected':'')+'>RUB</option></select></div>'+field('htxTopupFee','fee','Условная комиссия, %','max="99.99"')+field('htxTopupMinimum','minimum','Дополнительный минимум покупки, USDT')+field('htxTopupP2P','p2p','Фактический курс P2P, ₽/USDT (для RUB)','placeholder="Пусто — курс ЦБ"')+'</div><p><button class="soft" onclick="refreshHtxRules()">Обновить торговые ограничения HTX</button></p><div id="htxTopupResult">'+htxTopupResult()+'</div><p class="notice">Только сценарий рыночных покупок: сумма заявки округляется вниз по точности стоимости HTX; количество монет приблизительно, показано с точностью количества пары. Минимум проверяется до комиссии. Малые заявки исключаются последовательно, бюджет распределяется между оставшимися дефицитами с учётом максимумов; остаток остаётся в USDT. Имеющиеся USDT не расходуются. Комиссия условно удерживается из получаемого актива. Не учтены ликвидность, проскальзывание, ограничения аккаунта и отдельные комиссии P2P; правила не гарантируют исполнение. Сделки и цели не сохраняются, ордера не создаются.</p>');
 }
 
 function htxActualRebalanceParts(){
@@ -393,5 +449,5 @@ function chart(a,avg){
 }
 function localChart(a,avg){let data=s.history.filter(t=>t.asset===a&&(s.currency==='USDT'||valid(t.fx))).sort((a,b)=>a.date.localeCompare(b.date));let now=Date.now();if(period)data=data.filter(t=>Date.parse(t.date)>=now-period*86400000);let vals=data.map(t=>t.price*(s.currency==='RUB'?t.fx:1));let current=valuation(a,{q:1,u:0,r:0,realU:0,realR:0}).unit;if(current!==null){data.push({date:new Date().toISOString().slice(0,10)});vals.push(current)}let buttons=[1,7,30,90,0].map(n=>`<button class="${period===n?'active':''}" onclick="period=${n};render()">${n===0?'Все':n===1?'24 ч.':n+' д.'}</button>`).join(' ');let nums=vals.concat(avg===null?[]:[avg]);if(!nums.length)return buttons+'<p class="muted">Нет данных графика. Добавьте котировки в разделе «Данные».</p>';let lo=Math.min(...nums),hi=Math.max(...nums);let pad=(hi-lo||hi||1)*.1;lo-=pad;hi+=pad;let y=v=>20+(hi-v)/(hi-lo)*180;let px=i=>12+i*350/Math.max(1,vals.length-1);let path=vals.map((v,i)=>`${i?'L':'M'}${px(i)} ${y(v)}`).join(' ');return buttons+`<svg viewBox="0 0 470 240" role="img" aria-label="График цены и средней покупки">${[0,1,2,3,4].map(i=>{let v=hi-i*(hi-lo)/4;return `<line x1="12" x2="362" y1="${y(v)}" y2="${y(v)}" stroke="#e4ebf4"/><text x="367" y="${y(v)+4}" font-size="10" fill="#68788b">${f(v,0)}</text>`}).join('')}<path d="${path}" fill="none" stroke="#365eea" stroke-width="2.5"/>${vals.map((v,i)=>`<circle cx="${px(i)}" cy="${y(v)}" r="3" fill="#365eea"/>`).join('')}${avg===null?'':`<line x1="12" x2="362" y1="${y(avg)}" y2="${y(avg)}" stroke="#e29a23" stroke-width="2" stroke-dasharray="7 4"/><text x="15" y="${Math.max(11,y(avg)-6)}" font-size="11" fill="#a96910">Средняя: ${f(avg)}</text>`}<text x="12" y="229" font-size="10" fill="#68788b">${esc(data[0]?.date??'')}</text><text x="362" y="229" text-anchor="end" font-size="10" fill="#68788b">${esc(data.at(-1)?.date??'')}</text></svg><small>Синяя — введённые цены; оранжевая — текущая средняя себестоимость. Не является автоматическим рыночным графиком.</small>`}
 function txLabels(){let p=$('type').value==='p2p';$('asset').disabled=p;$('assetSearch').disabled=p;document.querySelector('label[for=qty]').textContent=p?'Получено USDT до комиссии':'Количество актива';document.querySelector('label[for=amount]').textContent=p?'Заплачено RUB без комиссии':'Сумма сделки без комиссии, USDT';if(p)$('feeCoin').value='USDT'}function addTx(e){e.preventDefault();let type=$('type').value,asset=type==='p2p'?'USDT':$('asset').value,feeCoin=$('feeCoin').value==='ASSET'?asset:$('feeCoin').value,qty=+$('qty').value,amount=+$('amount').value,fee=+$('fee').value||0,id=$('txid').value.trim()||crypto.randomUUID(),exchange=$('exchange').value;if(s.tx.some(t=>t.id===id)){alert('Такой ID уже есть');return}if(!isAsset(asset)||type!=='p2p'&&asset==='USDT'||qty<=0||amount<=0||fee<0||type!=='p2p'&&feeCoin==='RUB'&&fee>0||type==='p2p'&&feeCoin==='USDT'&&fee>=qty||type==='buy'&&feeCoin===asset&&fee>=qty||type==='sell'&&feeCoin==='USDT'&&fee>amount){alert('Проверьте сумму, количество и комиссию');return}let t={id,type,exchange,asset,qty,amount,fee,feeCoin,date:$('date').value,fx:$('txfx').value?+$('txfx').value:null,note:$('note').value};if(type==='sell'&&qty+(feeCoin===asset?fee:0)>(ledger().accounts[exchange]?.[asset]?.q||0)+1e-12){alert('Недостаточно актива');return}s.tx.push(t);save();render()}function removeTx(id){if(confirm('Удалить операцию?')){s.tx=s.tx.filter(t=>t.id!==decodeURIComponent(id));save();render()}}function targets(e){e.preventDefault();let t=Object.fromEntries(portfolioCoins().map(a=>[a,+$('target'+a).value]));if(Math.abs(Object.values(t).reduce((a,b)=>a+b,0)-100)>1e-6){alert('Сумма долей должна быть 100%');return}s.targets=t;save();render()}function readN(id){return $(id).value===''?null:+$(id).value}function quotes(e){e.preventDefault();if(serverMode)return;s.fx=readN('fx');s.fx24=readN('fx24');if(!serverMode)for(let a of portfolioCoins().filter(a=>a!=='USDT'))s.quotes[a]={now:readN('now'+a),prev:readN('prev'+a)};save();render()}function point(e){e.preventDefault();let t={asset:$('pa').value,date:$('pd').value,price:readN('pp'),fx:readN('pf')};s.history=s.history.filter(x=>!(x.asset===t.asset&&x.date===t.date));s.history.push(t);save();render()}function download(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(s,null,2)],{type:'application/json'}));a.download='cryptopilot-backup.json';a.click();URL.revokeObjectURL(a.href)}async function restore(e){try{let v=JSON.parse(await e.target.files[0].text());if(!Array.isArray(v.tx)||!v.targets||!v.quotes||!Array.isArray(v.history)||!['RUB','USDT'].includes(v.currency))throw Error();if(serverMode&&(!ready||busy))return;if(v.importMode==='merge'){let added=0;for(const t of v.tx){if(!s.tx.some(x=>x.id===t.id||(x.exchange===t.exchange&&x.type===t.type&&x.asset===t.asset&&x.date===t.date&&Number(x.qty)===Number(t.qty)&&Number(x.amount)===Number(t.amount)))){s.tx.push(t);added++}}if(await save()){render();alert('Добавлено операций: '+added)}return}if(!confirm('Заменить данные портфеля?'))return;s=payload(v);if(await save())render()}catch{alert('Неверный файл резервной копии')}}async function importFromLink(){if(serverMode&&(!ready||busy))return;const raw=new URLSearchParams(location.hash.slice(1)).get('import');if(!raw)return;try{if(raw.length>20000)throw Error('Размер ссылки');const parsed=JSON.parse(raw),items=Array.isArray(parsed)?parsed:[parsed];if(!items.length||items.length>50)throw Error('Количество');const next={...s,tx:[...s.tx]};let added=0;for(const t of items){if(!t||t.type!=='buy'||!isAsset(t.asset)||t.asset==='USDT'||!['HTX','Bybit','Другая'].includes(t.exchange)||typeof t.id!=='string'||!/^[-a-zA-Z0-9_]{1,100}$/.test(t.id)||typeof t.date!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(t.date)||!Number.isFinite(Date.parse(t.date))||!Number.isFinite(t.qty)||t.qty<=0||!Number.isFinite(t.amount)||t.amount<=0||!Number.isFinite(t.fee)||t.fee<0||![t.asset,'USDT'].includes(t.feeCoin)||(t.feeCoin===t.asset&&t.fee>=t.qty)||(t.fx!=null&&(!Number.isFinite(t.fx)||t.fx<=0)))throw Error('Данные сделки');const norm=x=>String(x).replace(/^(bybit|htx)-/i,'');if(next.tx.some(x=>x.exchange===t.exchange&&(norm(x.id)===norm(t.id)||(x.type===t.type&&x.asset===t.asset&&String(x.date).slice(0,16)===t.date.slice(0,16)&&Number(x.qty)===t.qty&&Number(x.amount)===t.amount))))continue;next.tx.push({id:t.id,type:t.type,exchange:t.exchange,asset:t.asset,date:t.date,qty:t.qty,amount:t.amount,fee:t.fee,feeCoin:t.feeCoin,fx:t.fx??null,note:'Импорт из персональной ссылки'+(t.exchange==='HTX'?' (год предварительный)':'')});added++}if(added&&!confirm('Добавить покупок: '+added+'?\n'+next.tx.slice(-added).map(t=>t.exchange+' '+t.asset+' · '+t.date+' · '+t.amount+' USDT').join('\n')))return;if(added){s=next;if(!await save())return}history.replaceState(null,'',location.pathname+location.search);page='tx';render();alert(added?'Сохранено покупок: '+added:'Все эти покупки уже есть в портфеле.')}catch(e){alert('Не удалось сохранить покупки: '+e.message)}}
-if(serverMode){$('modeLabel').textContent='Личный портфель · серверная версия';try{$('legacyExport').hidden=!localStorage.getItem('cryptopilot-v1')}catch{}loadServer().then(ok=>{if(ok){refreshMarket();refreshHtxBalance();refreshOpenings();importFromLink()}});setInterval(refreshMarket,10000);setInterval(refreshHtxBalance,30000);setInterval(refreshOpenings,30000);setInterval(refreshServerState,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshMarket();refreshHtxBalance();refreshOpenings();refreshServerState()}})}else{render();importFromLink()}window.addEventListener('hashchange',importFromLink);if('serviceWorker'in navigator&&location.protocol!=='file:'&&location.hostname!=='cryptopilot.fizmat-course.com')navigator.serviceWorker.register('sw.js').catch(()=>{});
+if(serverMode){$('modeLabel').textContent='Личный портфель · серверная версия';try{$('legacyExport').hidden=!localStorage.getItem('cryptopilot-v1')}catch{}loadServer().then(ok=>{if(ok){refreshMarket();refreshHtxBalance();refreshOpenings();importFromLink()}});refreshHtxRules();setInterval(refreshHtxRules,60000);setInterval(refreshMarket,10000);setInterval(refreshHtxBalance,30000);setInterval(refreshOpenings,30000);setInterval(refreshServerState,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshMarket();refreshHtxBalance();refreshOpenings();refreshServerState()}})}else{render();importFromLink()}window.addEventListener('hashchange',importFromLink);if('serviceWorker'in navigator&&location.protocol!=='file:'&&location.hostname!=='cryptopilot.fizmat-course.com')navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script></body></html>
