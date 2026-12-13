@@ -146,12 +146,14 @@ def get_plan(plan_id: UUID, request: Request, response: Response, execution: boo
                 raise HTTPException(404, "Plan not found")
             if lifecycle:
                 cur.execute("SELECT cryptopilot_planning.lifecycle_status(%s) AS lifecycle, "
-                            "cryptopilot_planning.cancellation_summary(%s) AS cancellation", (plan_id, plan_id))
+                            "cryptopilot_planning.cancellation_summary(%s) AS cancellation, "
+                            "cryptopilot_planning.terminal_summary(%s) AS terminal", (plan_id, plan_id, plan_id))
                 state = cur.fetchone()
                 if not isinstance(state["lifecycle"], dict) or state["lifecycle"].get("scope") != "owner_confirmed_links_only":
                     raise HTTPException(503, "Plan lifecycle unavailable")
                 row["lifecycle"] = state["lifecycle"]
                 row["cancellation"] = state["cancellation"]
+                row["terminal"] = state["terminal"]
             if execution:
                 cur.execute("SELECT cryptopilot_planning.execution_summary(%s) AS summary", (plan_id,))
                 summary = cur.fetchone()["summary"]
@@ -299,10 +301,38 @@ def save_plan_cancellation(plan_id, data):
         raise HTTPException(503, "Cancellation unavailable") from None
 
 
+class PlanTerminalAction(PlanCancellation):
+    action: Literal["complete", "archive"]
+
+
+def save_terminal_action(plan_id, data):
+    allowed = {"complete": ("COMPLETED", "ALREADY_COMPLETED"),
+               "archive": ("ARCHIVED", "ALREADY_ARCHIVED")}
+    try:
+        with psycopg.connect(DSN, row_factory=dict_row) as conn, conn.cursor() as cur:
+            cur.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+            cur.execute("SET LOCAL statement_timeout = '5s'")
+            cur.execute("SET LOCAL lock_timeout = '3s'")
+            cur.execute("SELECT cryptopilot_planning.owner_terminal_action(%s,%s,%s) AS result",
+                        (plan_id, data.action, data.reason))
+            result = cur.fetchone()["result"]
+            if not isinstance(result, dict) or result.get("result") not in allowed[data.action]:
+                raise HTTPException(503, "Plan action unavailable")
+        return result
+    except psycopg.Error as exc:
+        if exc.sqlstate == "P0002":
+            raise HTTPException(404, "Plan not found") from None
+        if exc.sqlstate in ("23505", "23514"):
+            raise HTTPException(409, "Plan not eligible or decision conflicts") from None
+        if exc.sqlstate == "22023":
+            raise HTTPException(422, "Invalid plan action") from None
+        raise HTTPException(503, "Plan action unavailable") from None
+
+
 @router.post("/plans/{plan_id}")
 async def post_execution_confirmation(plan_id: UUID, request: Request, response: Response):
     # Existing owner-only nginx route, proxy token, same-origin and JSON checks.
-    # Explicit confirmation or cancellation; never contacts HTX or accepts execution economics.
+    # Explicit owner decisions only; never contacts HTX or accepts execution economics.
     authorize(request, write=True)
     response.headers["Cache-Control"] = "no-store"
     body = bytearray()
@@ -316,6 +346,10 @@ async def post_execution_confirmation(plan_id: UUID, request: Request, response:
         try:
             cancellation = PlanCancellation.model_validate_json(bytes(body))
         except (ValidationError, ValueError):
-            raise HTTPException(422, "Invalid explicit confirmation or cancellation") from None
+            try:
+                terminal = PlanTerminalAction.model_validate_json(bytes(body))
+            except (ValidationError, ValueError):
+                raise HTTPException(422, "Invalid explicit plan decision") from None
+            return await run_in_threadpool(save_terminal_action, plan_id, terminal)
         return await run_in_threadpool(save_plan_cancellation, plan_id, cancellation)
     return await run_in_threadpool(save_execution_confirmation, plan_id, data)
