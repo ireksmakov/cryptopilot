@@ -1,4 +1,4 @@
-"""Step 66.2a: read-only HTX plan execution discovery; never writes DB or exchange."""
+"""HTX execution discovery and explicitly approved private evidence storage. No exchange writes or plan attribution."""
 import argparse
 import hashlib
 import hmac
@@ -274,6 +274,12 @@ def load_evidence(approved_digest=None):
                 cur.execute("LOCK TABLE cryptopilot_execution.fills IN SHARE ROW EXCLUSIVE MODE")
                 cur.execute("SELECT NOT has_schema_privilege('cryptopilot','cryptopilot_execution','USAGE,CREATE')")
                 require(cur.fetchone()[0], "execution schema access changed")
+                cur.execute("""SELECT NOT EXISTS (
+                    SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                    WHERE n.nspname='cryptopilot_execution' AND c.relkind='r'
+                      AND has_table_privilege('cryptopilot',c.oid,
+                          'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))""")
+                require(cur.fetchone()[0], "execution table privileges changed")
                 # Test real database constraints and retry/conflict handling using a temporary clone.
                 cur.execute("CREATE TEMP TABLE execution_test (LIKE cryptopilot_execution.fills INCLUDING ALL) ON COMMIT DROP")
                 example = ("1","2","BTC",datetime.now(UTC)-timedelta(seconds=1),
