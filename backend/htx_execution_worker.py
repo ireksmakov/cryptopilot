@@ -55,7 +55,7 @@ END
 $conflict$;
 WITH added AS (
  INSERT INTO {target} ({FIELDS},source)
- SELECT {FIELDS},'authenticated_htx_api' FROM pg_temp.incoming
+ SELECT {FIELDS},'authenticated_htx_api' FROM pg_temp.incoming WHERE true
  ON CONFLICT (execution_id) DO NOTHING RETURNING execution_id
 )
 SELECT 'INSERTED='||count(*)||' EXISTING='||
@@ -73,14 +73,18 @@ $verify$;
 def psql(sql):
     return subprocess.run(
         [RUNUSER,"-u","postgres","--",PSQL,"-X","-w","-qAt",
-         "-v","ON_ERROR_STOP=1","-v","VERBOSITY=terse","-d","cryptopilot_db"],
+         "-v","ON_ERROR_STOP=1","-v","VERBOSITY=terse","-h","/var/run/postgresql","-U","postgres","-d","cryptopilot_db"],
         input=sql.encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         cwd="/", env=ENV, timeout=90, check=False)
 
 
+class WorkerError(RuntimeError):
+    pass
+
+
 def need(ok, message):
     if not ok:
-        raise RuntimeError(message)
+        raise WorkerError(message)
 
 
 def self_test():
@@ -183,6 +187,9 @@ def main():
 if __name__=="__main__":
     try:
         raise SystemExit(main())
+    except WorkerError as exc:
+        print('EXECUTION WORKER STOPPED:',str(exc),flush=True)
+        raise SystemExit(1)
     except Exception as exc:
         # Do not log SQL, evidence or signed requests.
         print("EXECUTION WORKER STOPPED:",type(exc).__name__,flush=True)
