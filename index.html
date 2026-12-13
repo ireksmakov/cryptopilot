@@ -147,13 +147,63 @@ function htxRebalanceModel(balances, targets, priceFor, factor){
   rows.sort((a,b)=>b.value-a.value||b.target-a.target||a.a.localeCompare(b.a));
   return {total,rows};
 }
-function htxActualRebalance(){
+function htxTopupModel(model,budget,feePercent,minimum,priceFor){
+  if(model.error)return {error:model.error};
+  if(!Number.isFinite(budget)||budget<=0||budget>1e9)return {error:'Введите положительную сумму пополнения.'};
+  if(!Number.isFinite(feePercent)||feePercent<0||feePercent>=100||!Number.isFinite(minimum)||minimum<0||minimum>1e9)return {error:'Проверьте комиссию и минимальную сумму.'};
+  const base=model.total+budget;
+  const rows=model.rows.map(x=>({...x,deficit:Math.max(0,base*x.target/100-x.value),gross:0,net:0,fee:0,skipped:false}));
+  if(!rows.some(x=>x.a==='USDT'))rows.push({a:'USDT',value:0,target:0,share:0,deficit:0,gross:0,net:0,fee:0,skipped:false});
+  const sum=rows.reduce((n,x)=>n+x.deficit,0);
+  if(!Number.isFinite(sum)||sum<=0)return {error:'Не удалось распределить пополнение.'};
+  for(const x of rows){
+    if(x.a==='USDT'||x.deficit<=0)continue;
+    const gross=budget*x.deficit/sum,net=gross*(1-feePercent/100);
+    if(net<minimum){x.skipped=true;continue;}
+    const price=priceFor(x.a);
+    if(!Number.isFinite(price)||price<=0)return {error:'Нет актуальной цены для расчётной покупки: '+x.a};
+    x.gross=gross;x.net=net;x.fee=gross-net;x.addQty=net/price;
+    if(!Number.isFinite(x.addQty))return {error:'Некорректное количество: '+x.a};
+  }
+  const spent=rows.reduce((n,x)=>n+x.gross,0),fees=rows.reduce((n,x)=>n+x.fee,0);
+  const cash=Math.max(0,budget-spent),future=base-fees;
+  const cashRow=rows.find(x=>x.a==='USDT');cashRow.net=cash;cashRow.addQty=cash;
+  for(const x of rows){x.after=x.value+x.net;x.afterShare=x.after/future*100;}
+  return {rows,fees,cash,future,budget,spent};
+}
+
+let htxTopupInput={amount:'',currency:'USDT',fee:'0.2',minimum:'0'};
+function htxTopupChange(key,value){
+  if(!Object.hasOwn(htxTopupInput,key))return;
+  htxTopupInput[key]=value;refreshHtxTopup();
+}
+function htxTopupResult(){
+  if(!ready||pending)return '<p class="notice">Сначала загрузите сохранённые настройки портфеля.</p>';
+  if(!htxBalance||performance.now()>=htxBalance.expires)return '<p class="notice">Свежий баланс недоступен. Расчёт приостановлен.</p>';
+  const fx=currentFx(),needsFx=htxTopupInput.currency==='RUB'||s.currency==='RUB';
+  if(needsFx&&(!Number.isFinite(fx)||fx<=0))return '<p class="notice">Актуальный справочный курс недоступен.</p>';
+  if(!htxTopupInput.amount.trim())return '<p class="muted">Введите сумму новых средств для расчёта.</p>';
+  if(!htxTopupInput.fee.trim()||!htxTopupInput.minimum.trim())return '<p class="notice">Укажите комиссию и минимальную сумму.</p>';
+  const model=htxRebalanceModel(htxBalance.rows,s.targets,quote,1);
+  const result=htxTopupModel(model,Number(htxTopupInput.amount)/(htxTopupInput.currency==='RUB'?fx:1),Number(htxTopupInput.fee),Number(htxTopupInput.minimum),quote);
+  if(result.error)return '<p class="notice">'+esc(result.error)+'</p>';
+  const factor=s.currency==='RUB'?fx:1,amount=n=>htxLiveNumber(n*factor,'value');
+  const rows=result.rows.map(x=>[coin(x.a),htxLiveNumber(x.share,'share'),esc(f(x.target,6))+'%',amount(x.gross),x.a==='USDT'?'—':x.skipped?'<small>Ниже введённого минимума</small>':x.net>0?compactBalance(x.addQty):'—',amount(x.after),htxLiveNumber(x.afterShare,'share')]);
+  return '<div class="grid" style="margin-top:15px">'+metric('Стоимость после пополнения',amount(result.future))+metric('Расчётные комиссии',amount(result.fees))+metric('Бюджет покупок с комиссией',amount(result.spent))+metric('Новые средства, оставшиеся в USDT',amount(result.cash))+'</div><div class="balance-table">'+table(['Актив','Факт','Цель','Бюджет покупки с комиссией','Прирост монет','Стоимость после','Доля после'],rows)+'</div>'+(needsFx?'<p class="muted">RUB: справочный курс ЦБ РФ '+esc(f(fx,4))+' ₽/USD, USDT≈USD. Фактическое P2P-пополнение может отличаться.</p>':'');
+}
+function refreshHtxTopup(){const el=$('htxTopupResult');if(el)el.innerHTML=htxTopupResult();}
+function htxTopupCard(){
+  const p=htxTopupInput;
+  return card('Калькулятор пополнения · без продаж','<div class="grid"><div><label for="htxTopupAmount">Сумма новых средств</label><input id="htxTopupAmount" type="number" min="0" step="any" value="'+esc(p.amount)+'" oninput="htxTopupChange(\'amount\',this.value)"></div><div><label for="htxTopupCurrency">Валюта пополнения</label><select id="htxTopupCurrency" onchange="htxTopupChange(\'currency\',this.value)"><option value="USDT" '+(p.currency==='USDT'?'selected':'')+'>USDT</option><option value="RUB" '+(p.currency==='RUB'?'selected':'')+'>RUB</option></select></div><div><label for="htxTopupFee">Условная комиссия, % от бюджета покупки</label><input id="htxTopupFee" type="number" min="0" max="99.99" step="any" value="'+esc(p.fee)+'" oninput="htxTopupChange(\'fee\',this.value)"></div><div><label for="htxTopupMinimum">Минимум покупки без комиссии, USDT</label><input id="htxTopupMinimum" type="number" min="0" step="any" value="'+esc(p.minimum)+'" oninput="htxTopupChange(\'minimum\',this.value)"></div></div><div id="htxTopupResult">'+htxTopupResult()+'</div><p class="notice">Модель: бюджет распределяется пропорционально дефицитам относительно стоимости после внесения средств до комиссии. Комиссия вычитается из бюджета каждой покупки. Суммы ниже введённого минимума остаются в USDT без перераспределения. Имеющиеся USDT не расходуются. Введённые комиссия и минимум условны (0 — без фильтра минимума), не проверяются по правилам конкретных пар HTX. Не учтены шаги количества, проскальзывание, ликвидность и затраты P2P. Только сценарий: не создаёт ордера, не сохраняет сделки и не меняет целевые доли.</p>');
+}
+
+function htxActualRebalanceParts(){
   const title='Ребалансировка по фактическому балансу HTX · спот';
   const notice='<p class="notice">Расчётное сравнение с сохранёнными целями, не торговые поручения. Все спотовые остатки HTX, включая замороженные; другие биржи и архив не прибавляются. Не заданная доля принимается за 0% только в этом сценарии. Не учитываются будущие комиссии, минимальные размеры ордеров и ликвидность. В RUB — оценка по курсу ЦБ РФ.</p>';
   const refresh='<button onclick="refreshHtxBalance();refreshMarket()">Обновить баланс и цены</button>';
-  if(!htxBalance||performance.now()>=htxBalance.expires)return card(title,'<p class="muted">Свежий баланс недоступен. Расчёт приостановлен.</p>'+refresh+notice);
+  if(!htxBalance||performance.now()>=htxBalance.expires)return {comparison:card(title,'<p class="muted">Свежий баланс недоступен. Расчёт приостановлен.</p>'+refresh+notice),distribution:''};
   const model=htxRebalanceModel(htxBalance.rows,s.targets,quote,s.currency==='RUB'?currentFx():1);
-  if(model.error)return card(title,'<p class="notice">'+esc(model.error)+'</p>'+refresh+notice);
+  if(model.error)return {comparison:card(title,'<p class="notice">'+esc(model.error)+'</p>'+refresh+notice),distribution:''};
   const rows=model.rows.map(x=>[
     coin(x.a),htxLiveNumber(x.value,'value'),htxLiveNumber(x.share,'share'),
     esc(f(x.target,6))+'%'+(!x.assigned?' <small>(не задана)</small>':''),
@@ -170,14 +220,20 @@ function htxActualRebalance(){
     legend+='<div><span style="color:'+c+'">● '+esc(x.a)+'</span><b>'+htxLiveNumber(x.share,'share')+'</b></div><div class="bar"><i style="width:'+Math.min(100,x.share)+'%;background:'+c+'"></i></div>';
   });
   const donut='<div class="row"><div class="donut" style="background:conic-gradient('+parts.join(',')+')"><span>'+held.length+' активов</span></div><div class="legend">'+legend+'</div></div>';
-  return card(title,'<small>Рыночная стоимость HTX</small><div class="big">'+money(model.total)+'</div><p><small>Снимок баланса: '+esc(new Date(htxBalance.observed).toLocaleString('ru-RU'))+' · цели из сохранённых настроек, не из несохранённой формы.</small></p>'+refresh+'<div class="balance-table">'+table(['Актив','Стоимость','Факт','Цель','Целевая стоимость','Отклонение от цели','Доступно, монет','Цена цели'],rows)+'</div>'+notice)+card('Распределение фактических активов HTX',donut);
+  return {comparison:card(title,'<small>Рыночная стоимость HTX</small><div class="big">'+money(model.total)+'</div><p><small>Снимок баланса: '+esc(new Date(htxBalance.observed).toLocaleString('ru-RU'))+' · цели из сохранённых настроек, не из несохранённой формы.</small></p>'+refresh+'<div class="balance-table">'+table(['Актив','Стоимость','Факт','Цель','Целевая стоимость','Отклонение от цели','Доступно, монет','Цена цели'],rows)+'</div>'+notice),distribution:card('Распределение фактических активов HTX',donut)};
+}
+function htxActualRebalance(){
+  const p=htxActualRebalanceParts();
+  return '<div id="htxRebalanceComparison">'+p.comparison+'</div>'+htxTopupCard()+'<div id="htxRebalanceDistribution">'+p.distribution+'</div>';
 }
 function refreshActualRebalance(){
-  const el=$('htxActualRebalanceView');
-  if(!el)return;
-  const scroll=el.querySelector('.scroll')?.scrollLeft??0;
-  el.innerHTML=htxActualRebalance();
-  const next=el.querySelector('.scroll');if(next)next.scrollLeft=scroll;
+  const comparison=$('htxRebalanceComparison'),distribution=$('htxRebalanceDistribution');
+  if(!comparison||!distribution)return;
+  const scroll=comparison.querySelector('.scroll')?.scrollLeft??0;
+  const parts=htxActualRebalanceParts();
+  comparison.innerHTML=parts.comparison;distribution.innerHTML=parts.distribution;
+  const next=comparison.querySelector('.scroll');if(next)next.scrollLeft=scroll;
+  refreshHtxTopup();
 }
 function htxLiveSummary(){
   const title='Фактический портфель HTX · спот';
