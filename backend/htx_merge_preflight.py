@@ -1,5 +1,6 @@
 """Read-only overlap audit: archive executions, API orders and staged inventory.
 Never posts transactions. Even a clean result is not merge approval.
+Evidence SQL rolls back by default; explicit persistence writes only provisional links.
 """
 import argparse
 import json
@@ -314,7 +315,15 @@ def main():
     parser.add_argument("--sha256",required=True)
     parser.add_argument("--days",type=int,choices=range(1,120),default=45)
     parser.add_argument("--evidence-sql",action="store_true",help="Emit private rollback-only SQL after successful read-only audit")
+    parser.add_argument("--persist-evidence",action="store_true",
+                        help="Commit provisional links only; requires evidence SQL and expected counts")
+    parser.add_argument("--expected-orders",type=int)
+    parser.add_argument("--expected-fills",type=int)
     args=parser.parse_args()
+    if args.persist_evidence and (not args.evidence_sql or
+            not args.expected_orders or args.expected_orders < 1 or
+            not args.expected_fills or args.expected_fills < 1):
+        parser.error("--persist-evidence requires --evidence-sql and positive expected counts")
     with localcontext() as ctx:
         ctx.prec=70
         if args.evidence_sql:
@@ -328,7 +337,16 @@ def main():
             require(bool(evidence.get("orders")),"No evidence collected")
             evidence["archive_sha256"]=digest
             encoded=json.dumps(evidence,allow_nan=False).encode("utf-8").hex()
-            print(EVIDENCE_SQL.replace("__PAYLOAD_HEX__",encoded))
+            sql=EVIDENCE_SQL.replace("__PAYLOAD_HEX__",encoded)
+            if args.persist_evidence:
+                require(len(evidence["orders"])==args.expected_orders,
+                        "Unexpected number of matched orders")
+                require(sum(o["api_fill_count"] for o in evidence["orders"])==args.expected_fills,
+                        "Unexpected number of linked fills")
+                require(sql.endswith("ROLLBACK;\n") and sql.count("ROLLBACK;")==1,
+                        "Unexpected transaction terminator")
+                sql=sql[:-len("ROLLBACK;\n")]+"COMMIT;\n"
+            print(sql)
             return 0
         self_test()
         data,_=load_archive(args.archive,args.sha256)
