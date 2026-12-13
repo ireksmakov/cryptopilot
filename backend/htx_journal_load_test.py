@@ -1,7 +1,9 @@
-"""Emit a rollback-only PostgreSQL test using the two archive scenarios.
+"""Emit a PostgreSQL journal test, or explicitly persist an isolated review.
 
 Run as the application OS user. Execute the resulting private SQL as the
 database owner in a fresh psql session with ON_ERROR_STOP. No API requests.
+Default is ROLLBACK. --persist-review creates review-only records, never postings.
+The schema must not exist; duplicate runs fail closed.
 """
 import argparse
 import json
@@ -177,6 +179,8 @@ def main():
     parser.add_argument("archive")
     parser.add_argument("--sha256", required=True)
     parser.add_argument("--algorithm-version", required=True)
+    parser.add_argument("--persist-review", action="store_true",
+                        help="Commit the isolated review schema after all checks")
     args = parser.parse_args()
     with localcontext() as ctx:
         ctx.prec = 70
@@ -195,8 +199,17 @@ def main():
         print("BEGIN ISOLATION LEVEL REPEATABLE READ;")
         print("SET LOCAL lock_timeout = '5s';")
         print("SET LOCAL statement_timeout = '30s';")
+        if args.persist_review:
+            # Take the lock before the transaction acquires a data snapshot.
+            # Block concurrent owner_state writes only during the short SQL load.
+            print("LOCK TABLE owner_state IN SHARE MODE;")
         print(schema)
-        print(SQL.replace("__PAYLOAD_HEX__",encoded))
+        body = SQL.replace("__PAYLOAD_HEX__",encoded)
+        if args.persist_review:
+            if not body.endswith("ROLLBACK;\n") or body.count("ROLLBACK;") != 1:
+                raise RuntimeError("Unexpected transaction terminator")
+            body = body[:-len("ROLLBACK;\n")] + "COMMIT;\n"
+        print(body)
 
 if __name__ == "__main__":
     main()
