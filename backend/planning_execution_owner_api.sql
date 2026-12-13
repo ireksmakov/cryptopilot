@@ -109,13 +109,36 @@ BEGIN
     r := cryptopilot_planning.execution_candidates(a,100,0);
     IF EXISTS(SELECT 1 FROM jsonb_array_elements(r->'candidates') x(item) WHERE x.item->>'execution_id'=f)
     THEN RAISE EXCEPTION 'Linked fill still offered'; END IF;
-    IF has_schema_privilege('cryptopilot','cryptopilot_execution','USAGE,CREATE')
-       OR has_function_privilege('cryptopilot','cryptopilot_execution.confirm_fill(text,uuid,text)','EXECUTE')
-    THEN RAISE EXCEPTION 'Unexpected private privileges'; END IF;
+    -- Exercise the real denial as the application role. Resolving a qualified
+    -- function name in a schema without USAGE itself raises insufficient_privilege.
+    BEGIN
+        PERFORM cryptopilot_execution.confirm_fill(f,a,'synthetic');
+        RAISE EXCEPTION 'Direct administrative confirmation unexpectedly allowed';
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+    BEGIN
+        PERFORM 1 FROM cryptopilot_execution.fills LIMIT 1;
+        RAISE EXCEPTION 'Direct private table read unexpectedly allowed';
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
     RAISE NOTICE 'OWNER CONFIRMATION API SQL SELF TEST: OK';
 END
 $test$;
 RESET ROLE;
+-- Resolve names as the administrator, while checking the application's ACLs.
+DO $acl$
+BEGIN
+    IF has_schema_privilege('cryptopilot','cryptopilot_execution','USAGE,CREATE')
+       OR has_function_privilege('cryptopilot','cryptopilot_execution.confirm_fill(text,uuid,text)','EXECUTE')
+       OR EXISTS (
+          SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='cryptopilot_execution' AND c.relkind='r'
+          AND has_table_privilege('cryptopilot',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+       )
+       OR NOT has_function_privilege('cryptopilot','cryptopilot_planning.owner_confirm_execution(uuid,text,text)','EXECUTE')
+       OR NOT has_function_privilege('cryptopilot','cryptopilot_planning.execution_candidates(uuid,integer,integer)','EXECUTE')
+    THEN RAISE EXCEPTION 'Unexpected application privileges'; END IF;
+    RAISE NOTICE 'PRIVATE SCHEMA AND RESTRICTED FUNCTION ACL: OK';
+END
+$acl$;
 ROLLBACK TO SAVEPOINT owner_confirmation_test;
 RELEASE SAVEPOINT owner_confirmation_test;
 DO $test$
