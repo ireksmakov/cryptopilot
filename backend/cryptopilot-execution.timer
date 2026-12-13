@@ -1,0 +1,8 @@
+[Unit]
+Description=CRYPTOPILOT HTX execution evidence scan every 15 minutes
+[Timer]
+OnCalendar=*-*-* *:00/15:00
+Persistent=true
+Unit=cryptopilot-execution.service
+[Install]
+WantedBy=timers.target
