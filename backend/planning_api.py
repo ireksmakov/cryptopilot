@@ -132,7 +132,9 @@ def list_plans(request: Request, response: Response,
         raise HTTPException(503, "Plan storage unavailable") from None
 
 @router.get("/plans/{plan_id}")
-def get_plan(plan_id: UUID, request: Request, response: Response, execution: bool = False):
+def get_plan(plan_id: UUID, request: Request, response: Response, execution: bool = False,
+             candidates: bool = False, limit: int = Query(50, ge=1, le=100),
+             offset: int = Query(0, ge=0, le=100000)):
     authorize(request)
     response.headers["Cache-Control"] = "no-store"
     try:
@@ -148,6 +150,13 @@ def get_plan(plan_id: UUID, request: Request, response: Response, execution: boo
                 if not isinstance(summary, dict) or summary.get("scope") != "owner_confirmed_links_only":
                     raise HTTPException(503, "Execution summary unavailable")
                 row["execution"] = summary
+            if candidates:
+                cur.execute("SELECT cryptopilot_planning.execution_candidates(%s,%s,%s) AS candidates",
+                            (plan_id, limit, offset))
+                candidate_page = cur.fetchone()["candidates"]
+                if not isinstance(candidate_page, dict) or candidate_page.get("scope") != "stored_verified_unlinked_fills_only":
+                    raise HTTPException(503, "Execution candidates unavailable")
+                row["execution_candidates"] = candidate_page
         return serialized(row)
     except psycopg.Error:
         raise HTTPException(503, "Plan storage unavailable") from None
@@ -209,3 +218,56 @@ async def post_plan(request: Request, response: Response):
     except (ValidationError, ValueError, ArithmeticError):
         raise HTTPException(422, "Invalid planning snapshot") from None
     return await run_in_threadpool(save_plan, plan)
+
+
+class ExecutionConfirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    execution_id: str = Field(strict=True, pattern=r"^[0-9]{1,40}$", max_length=40)
+    reason: str = Field(strict=True, min_length=1, max_length=1000)
+    confirm: bool = Field(strict=True)
+
+    @model_validator(mode="after")
+    def explicit_confirmation(self):
+        self.reason = self.reason.strip()
+        if not self.confirm or not self.reason or "\x00" in self.reason:
+            raise ValueError("Explicit confirmation and reason required")
+        return self
+
+
+def save_execution_confirmation(plan_id, data):
+    try:
+        with psycopg.connect(DSN, row_factory=dict_row) as conn, conn.cursor() as cur:
+            cur.execute("SET LOCAL statement_timeout = '5s'")
+            cur.execute("SET LOCAL lock_timeout = '3s'")
+            cur.execute("SELECT cryptopilot_planning.owner_confirm_execution(%s,%s,%s) AS result",
+                        (plan_id, data.execution_id, data.reason))
+            result = cur.fetchone()["result"]
+            if result not in ("OWNER_CONFIRMED", "ALREADY_CONFIRMED"):
+                raise HTTPException(503, "Execution confirmation unavailable")
+        return {"plan_id": str(plan_id), "execution_id": data.execution_id, "result": result}
+    except psycopg.Error as exc:
+        if exc.sqlstate == "P0002":
+            raise HTTPException(404, "Plan not found") from None
+        if exc.sqlstate in ("23505", "23514"):
+            raise HTTPException(409, "Execution attribution conflicts with stored evidence or plan") from None
+        if exc.sqlstate == "22023":
+            raise HTTPException(422, "Verified fill or confirmation invalid") from None
+        raise HTTPException(503, "Execution confirmation unavailable") from None
+
+
+@router.post("/plans/{plan_id}")
+async def post_execution_confirmation(plan_id: UUID, request: Request, response: Response):
+    # Existing owner-only nginx route, proxy token, same-origin and JSON checks.
+    # This endpoint never contacts HTX and never accepts execution economics.
+    authorize(request, write=True)
+    response.headers["Cache-Control"] = "no-store"
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 16384:
+            raise HTTPException(413, "Confirmation too large")
+        body.extend(chunk)
+    try:
+        data = ExecutionConfirmation.model_validate_json(bytes(body))
+    except (ValidationError, ValueError):
+        raise HTTPException(422, "Invalid explicit confirmation") from None
+    return await run_in_threadpool(save_execution_confirmation, plan_id, data)
