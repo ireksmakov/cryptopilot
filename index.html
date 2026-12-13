@@ -116,6 +116,14 @@ function compactBalance(raw){
   return '<span title="'+esc(String(raw).replace('.',','))+'">'+esc(shown)+'</span>';
 }
 // Live inventory is a separate view, never an accounting posting.
+function htxLiveNumber(value,kind){
+  if(typeof value!=='number'||!Number.isFinite(value)||value<0)return '—';
+  const unit=kind==='share'?'%':s.currency==='RUB'?' ₽':' USDT';
+  const digits=kind==='price'&&value>0&&value<1?Math.min(12,Math.max(2,3-Math.floor(Math.log10(value)))):2;
+  const threshold=10**(-digits);
+  const label=value>0&&value<threshold?'&lt; '+esc(f(threshold,digits)):esc(f(value,digits));
+  return '<span title="'+esc(String(value))+esc(unit)+'">'+label+esc(unit)+'</span>';
+}
 function htxLiveSummary(){
   const title='Фактический портфель HTX · спот';
   const notice='<p class="notice">Только фактические остатки HTX, без других бирж. Не суммируется с учтённым портфелем. Полная историческая себестоимость и P&L пока не подтверждены. В RUB — оценка по курсу ЦБ РФ.</p>';
@@ -130,8 +138,8 @@ function htxLiveSummary(){
   const sum=items.reduce((acc,x)=>acc+(x.value??0),0);
   const total=Number.isFinite(sum)&&(!items.length||missing<items.length)?sum:null;
   items.sort((a,b)=>(b.value??-1)-(a.value??-1)||a.a.localeCompare(b.a));
-  const rows=items.map(x=>[esc(x.a),compactBalance(x.raw),money(x.unit),money(x.value),
-    missing||total===null||total<=0||x.value===null?'—':pct(x.value/total*100)]);
+  const rows=items.map(x=>[esc(x.a),compactBalance(x.raw),htxLiveNumber(x.unit,'price'),htxLiveNumber(x.value,'value'),
+    missing||total===null||total<=0||x.value===null?'—':htxLiveNumber(x.value/total*100,'share')]);
   return card(title,'<small>'+(missing?'Рыночная стоимость оценённых активов':'Рыночная стоимость всех спотовых активов')+'</small><div class="big">'+money(total)+'</div><div class="grid">'+metric('Активов на бирже',items.length)+metric('Активов без актуальной оценки',missing)+'</div><p><small>Снимок: '+esc(new Date(htxBalance.observed).toLocaleString('ru-RU'))+'</small></p><div class="balance-table">'+table(['Актив','Количество','Цена','Стоимость','Доля'],rows)+'</div>'+(missing?'<p class="muted">Доли скрыты, пока доступны не все цены или валютный курс.</p>':'')+notice);
 }
 function htxBalanceCard(L){
