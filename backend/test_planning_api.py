@@ -2,11 +2,13 @@
 import unittest
 from copy import deepcopy
 from decimal import Decimal
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 from fastapi import HTTPException
 from pydantic import ValidationError
-from planning_api import Plan, amounts, same_plan
+from planning_api import Plan, amounts, same_plan, get_plan
 from main import app
+from uuid import UUID
+from fastapi import Response
 
 def example():
     return {
@@ -72,6 +74,35 @@ class PlanningTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as exc:
             same_plan({"snapshot":snap}, {})
         self.assertEqual(exc.exception.status_code, 409)
+
+    def test_execution_summary_opt_in(self):
+        plan_id = UUID(example()["plan_id"])
+        summary = {"scope": "owner_confirmed_links_only", "confirmed_fills": 0}
+        with patch("planning_api.authorize") as auth, patch("planning_api.psycopg.connect") as db, patch("planning_api.select_one") as select:
+            cur = db.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+            cur.fetchone.return_value = {"summary": summary}
+            select.side_effect = lambda *args: {"plan_id": plan_id}
+            request = MagicMock()
+            response = Response()
+            result = get_plan(plan_id, request, response, execution=True)
+            auth.assert_called_once_with(request)
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            self.assertEqual(result["execution"], summary)
+            cur.execute.assert_any_call("SELECT cryptopilot_planning.execution_summary(%s) AS summary", (plan_id,))
+            cur.reset_mock()
+            self.assertNotIn("execution", get_plan(plan_id, request, Response()))
+            self.assertFalse(any("execution_summary" in str(c) for c in cur.execute.call_args_list))
+            cur.fetchone.return_value = {"summary": None}
+            with self.assertRaises(HTTPException) as exc:
+                get_plan(plan_id, request, Response(), execution=True)
+            self.assertEqual(exc.exception.status_code, 503)
+
+    def test_execution_summary_unauthorized(self):
+        with patch("planning_api.authorize", side_effect=HTTPException(403)), patch("planning_api.psycopg.connect") as db:
+            with self.assertRaises(HTTPException) as exc:
+                get_plan(UUID(example()["plan_id"]), MagicMock(), Response(), execution=True)
+            self.assertEqual(exc.exception.status_code, 403)
+            db.assert_not_called()
 
     def test_routes(self):
         # Use the public OpenAPI builder, including lazily included routers.
