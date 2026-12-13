@@ -1,11 +1,15 @@
 """Synthetic tests: no database, network, or exchange writes."""
 import unittest
+import asyncio
+import json
+from starlette.requests import Request
 from copy import deepcopy
 from decimal import Decimal
 from unittest.mock import patch, MagicMock
 from fastapi import HTTPException
 from pydantic import ValidationError
-from planning_api import Plan, amounts, same_plan, get_plan
+from planning_api import (Plan, amounts, same_plan, get_plan, ExecutionConfirmation,
+                          post_execution_confirmation, save_execution_confirmation)
 from main import app
 from uuid import UUID
 from fastapi import Response
@@ -104,13 +108,70 @@ class PlanningTests(unittest.TestCase):
             self.assertEqual(exc.exception.status_code, 403)
             db.assert_not_called()
 
+    def test_execution_candidates(self):
+        plan_id = UUID(example()["plan_id"])
+        page = {"scope": "stored_verified_unlinked_fills_only", "candidates": []}
+        with patch("planning_api.authorize") as auth, patch("planning_api.psycopg.connect") as db, patch("planning_api.select_one", return_value={"plan_id": plan_id}):
+            cur = db.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+            cur.fetchone.return_value = {"candidates": page}
+            request = MagicMock()
+            result = get_plan(plan_id, request, Response(), candidates=True, limit=20, offset=0)
+            auth.assert_called_once_with(request)
+            self.assertEqual(result["execution_candidates"], page)
+            cur.execute.assert_any_call("SET TRANSACTION READ ONLY")
+            cur.execute.assert_any_call("SELECT cryptopilot_planning.execution_candidates(%s,%s,%s) AS candidates",
+                                        (plan_id, 20, 0))
+
+    def test_confirmation_validation(self):
+        valid = {"execution_id": "123", "reason": " explicit ", "confirm": True}
+        self.assertEqual(ExecutionConfirmation.model_validate(valid).reason, "explicit")
+        for change in ({"confirm": False}, {"confirm": "true"}, {"confirm": 1},
+                       {"reason": " "}, {"execution_id": 123}, {"execution_id": "1;2"},
+                       {"price_usdt": "100"}):
+            with self.subTest(change=change), self.assertRaises(ValidationError):
+                ExecutionConfirmation.model_validate({**valid, **change})
+
+    def test_confirmation_database_call(self):
+        plan_id = UUID(example()["plan_id"])
+        data = ExecutionConfirmation(execution_id="123", reason="explicit", confirm=True)
+        with patch("planning_api.psycopg.connect") as db:
+            cur = db.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+            for status in ("OWNER_CONFIRMED", "ALREADY_CONFIRMED"):
+                cur.fetchone.return_value = {"result": status}
+                self.assertEqual(save_execution_confirmation(plan_id, data)["result"], status)
+                cur.execute.assert_any_call("SELECT cryptopilot_planning.owner_confirm_execution(%s,%s,%s) AS result",
+                                            (plan_id, "123", "explicit"))
+
+    def test_confirmation_http_authorization_and_body(self):
+        plan_id = UUID(example()["plan_id"])
+        async def invoke(payload, response):
+            async def receive():
+                return {"type": "http.request", "body": json.dumps(payload).encode(), "more_body": False}
+            return await post_execution_confirmation(plan_id, Request({"type":"http"}, receive), response)
+        valid = {"execution_id": "123", "reason": "explicit", "confirm": True}
+        with patch("planning_api.authorize", side_effect=HTTPException(403)), patch("planning_api.save_execution_confirmation") as save:
+            with self.assertRaises(HTTPException) as exc:
+                asyncio.run(invoke(valid, Response()))
+            self.assertEqual(exc.exception.status_code, 403)
+            save.assert_not_called()
+        with patch("planning_api.authorize") as auth, patch("planning_api.save_execution_confirmation", return_value={"result":"OWNER_CONFIRMED"}) as save:
+            response = Response()
+            with self.assertRaises(HTTPException) as exc:
+                asyncio.run(invoke({**valid, "confirm":False}, response))
+            self.assertEqual(exc.exception.status_code, 422)
+            save.assert_not_called()
+            self.assertEqual(asyncio.run(invoke(valid, response))["result"], "OWNER_CONFIRMED")
+            self.assertEqual(auth.call_args.kwargs, {"write":True})
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            save.assert_called_once()
+
     def test_routes(self):
         # Use the public OpenAPI builder, including lazily included routers.
         # openapi_url=None disables the HTTP endpoint, not schema generation.
         paths = app.openapi()["paths"]
         routes = {(path, method.upper()) for path, operations in paths.items()
                   for method in operations if method in ("get", "post", "put", "patch", "delete", "head", "options", "trace")}
-        for path, method in (("/plans","GET"),("/plans","POST"),("/plans/{plan_id}","GET"),("/health","GET")):
+        for path, method in (("/plans","GET"),("/plans","POST"),("/plans/{plan_id}","GET"),("/plans/{plan_id}","POST"),("/health","GET")):
             self.assertIn((path, method), routes)
 
 if __name__ == "__main__":
