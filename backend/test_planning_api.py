@@ -10,7 +10,8 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from planning_api import (Plan, amounts, same_plan, get_plan, ExecutionConfirmation,
                           post_execution_confirmation, save_execution_confirmation,
-                          PlanCancellation, save_plan_cancellation)
+                          PlanCancellation, save_plan_cancellation,
+                          PlanTerminalAction, save_terminal_action)
 from main import app
 from uuid import UUID
 from fastapi import Response
@@ -218,11 +219,62 @@ class PlanningTests(unittest.TestCase):
         cancellation = {"reason":"explicit","cancelled_at":"2026-01-01T00:00:00Z"}
         with patch("planning_api.authorize"), patch("planning_api.psycopg.connect") as db, patch("planning_api.select_one",side_effect=lambda *a: {"plan_id":plan_id}):
             cur = db.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
-            cur.fetchone.return_value = {"lifecycle":state,"cancellation":cancellation}
+            cur.fetchone.return_value = {"lifecycle":state,"cancellation":cancellation,"terminal":{}}
             result = get_plan(plan_id,MagicMock(),Response(),lifecycle=True)
             self.assertEqual(result["lifecycle"],state)
             self.assertEqual(result["cancellation"],cancellation)
+            self.assertEqual(result["terminal"],{})
             self.assertNotIn("lifecycle",get_plan(plan_id,MagicMock(),Response()))
+
+    def test_terminal_validation(self):
+        for action in ("complete","archive"):
+            valid = {"action":action,"reason":" explicit ","confirm":True}
+            self.assertEqual(PlanTerminalAction.model_validate(valid).reason,"explicit")
+            for bad in ({"confirm":False},{"confirm":"true"},{"reason":" "},
+                        {"action":"cancel"},{"action":"delete"},{"price_usdt":"10"}):
+                with self.subTest(bad=bad), self.assertRaises(ValidationError):
+                    PlanTerminalAction.model_validate({**valid,**bad})
+
+    def test_terminal_db(self):
+        plan_id = UUID(example()["plan_id"])
+        with patch("planning_api.psycopg.connect") as db:
+            cur = db.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+            for action, statuses in (("complete",("COMPLETED","ALREADY_COMPLETED")),
+                                     ("archive",("ARCHIVED","ALREADY_ARCHIVED"))):
+                data = PlanTerminalAction(action=action,reason="explicit",confirm=True)
+                for status in statuses:
+                    result = {"result":status}
+                    cur.fetchone.return_value = {"result":result}
+                    self.assertEqual(save_terminal_action(plan_id,data),result)
+                    cur.execute.assert_any_call("SELECT cryptopilot_planning.owner_terminal_action(%s,%s,%s) AS result",
+                                                (plan_id,action,"explicit"))
+
+    def test_terminal_http(self):
+        plan_id = UUID(example()["plan_id"])
+        async def invoke(payload, response):
+            async def receive():
+                return {"type":"http.request","body":json.dumps(payload).encode(),"more_body":False}
+            return await post_execution_confirmation(plan_id,Request({"type":"http"},receive),response)
+        for action,status in (("complete","COMPLETED"),("archive","ARCHIVED")):
+            valid = {"action":action,"reason":"explicit","confirm":True}
+            with patch("planning_api.authorize",side_effect=HTTPException(403)), patch("planning_api.save_terminal_action") as save:
+                with self.assertRaises(HTTPException) as exc:
+                    asyncio.run(invoke(valid,Response()))
+                self.assertEqual(exc.exception.status_code,403)
+                save.assert_not_called()
+            with patch("planning_api.authorize") as auth, patch("planning_api.save_terminal_action",return_value={"result":status}) as save, patch("planning_api.save_plan_cancellation") as cancel, patch("planning_api.save_execution_confirmation") as link:
+                for bad in ({**valid,"confirm":False},{**valid,"execution_id":"123"}):
+                    with self.assertRaises(HTTPException) as exc:
+                        asyncio.run(invoke(bad,Response()))
+                    self.assertEqual(exc.exception.status_code,422)
+                save.assert_not_called()
+                response = Response()
+                self.assertEqual(asyncio.run(invoke(valid,response))["result"],status)
+                self.assertEqual(auth.call_args.kwargs,{"write":True})
+                self.assertEqual(response.headers["cache-control"],"no-store")
+                save.assert_called_once()
+                cancel.assert_not_called()
+                link.assert_not_called()
 
     def test_routes(self):
         # Use the public OpenAPI builder, including lazily included routers.
