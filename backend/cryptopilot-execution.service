@@ -1,0 +1,17 @@
+[Unit]
+Description=CRYPTOPILOT HTX verified execution evidence (no trading)
+After=network-online.target postgresql.service
+Wants=network-online.target
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/cryptopilot-execution/htx_execution_worker.py --commit
+TimeoutStartSec=10min
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
