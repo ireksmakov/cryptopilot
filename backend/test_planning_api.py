@@ -74,7 +74,11 @@ class PlanningTests(unittest.TestCase):
         self.assertEqual(exc.exception.status_code, 409)
 
     def test_routes(self):
-        routes = {(r.path, method) for r in app.routes for method in (r.methods or [])}
+        # Use the public OpenAPI builder, including lazily included routers.
+        # openapi_url=None disables the HTTP endpoint, not schema generation.
+        paths = app.openapi()["paths"]
+        routes = {(path, method.upper()) for path, operations in paths.items()
+                  for method in operations if method in ("get", "post", "put", "patch", "delete", "head", "options", "trace")}
         for path, method in (("/plans","GET"),("/plans","POST"),("/plans/{plan_id}","GET"),("/health","GET")):
             self.assertIn((path, method), routes)
 
