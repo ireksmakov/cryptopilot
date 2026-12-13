@@ -1,5 +1,7 @@
 from fastapi import FastAPI, HTTPException, Request, Response
 import psycopg
+import json
+from pathlib import Path
 import re
 import time
 from threading import Lock
@@ -66,12 +68,39 @@ def htx_balance_snapshot():
         _balance_lock.release()
 
 
+# A private, dated review snapshot, generated separately from the API.
+# Never expose archive rows or read the postgres-only archive schema here.
+_REVIEW_PATH = Path("/var/lib/cryptopilot-review/htx-portfolio.json")
+
+def historical_review_snapshot():
+    try:
+        with _REVIEW_PATH.open("rb") as stream:
+            raw = stream.read(1024 * 1024 + 1)
+        if len(raw) > 1024 * 1024:
+            raise ValueError("Snapshot too large")
+        data = json.loads(raw)
+        if (not isinstance(data, dict)
+                or data.get("format") != "cryptopilot.htx.portfolio-review.v1"
+                or data.get("status") != "review_required"
+                or not isinstance(data.get("assets"), list)
+                or not isinstance(data.get("funding_totals"), dict)
+                or data.get("quantity_mismatches") != 0):
+            raise ValueError("Invalid snapshot")
+        return data
+    except (OSError, ValueError, UnicodeError):
+        raise HTTPException(503, "Historical review snapshot unavailable") from None
+
+
 @app.get("/market")
 def market_quotes(request: Request, response: Response,
                   history_asset: str | None = None, days: int = 30, balances: bool = False,
-                  openings: bool = False):
+                  openings: bool = False, review: bool = False):
     authorize(request)
     response.headers["Cache-Control"] = "no-store"
+    if review:
+        if openings or balances or history_asset is not None:
+            raise HTTPException(422, "Choose one market operation")
+        return historical_review_snapshot()
     if openings:
         if balances or history_asset is not None:
             raise HTTPException(422, "Choose one market operation")
