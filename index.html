@@ -383,7 +383,7 @@ async function loadPlanExecution(id,offset=0){
 function resetPlanExecution(){++planExecSeq;planExecData=null;planExecBusy=false;planExecError='';planExecMessage='';planExecOffset=0;}
 function closeHtxPlan(){if(planExecConfirmBusy)return;resetPlanExecution();savedPlanDetail=null;refreshSavedPlanHistory();}
 async function confirmPlanExecution(button){
-  if(planExecBusy||planExecConfirmBusy||!serverMode||!ready)return;
+  if(planExecBusy||planExecConfirmBusy||savedPlanBusy||savedPlanPending||savedPlanOpening||!serverMode||!ready)return;
   const id=button.dataset.planId,fill=button.dataset.fillId;
   if(savedPlanDetail?.plan_id!==id||planExecData?.plan_id!==id||planExecData.execution.cancelled||planExecData.execution_candidates.cancelled||!/^[0-9]{1,40}$/.test(fill))return;
   const x=planExecData.execution_candidates.candidates.find(v=>v.execution_id===fill);
