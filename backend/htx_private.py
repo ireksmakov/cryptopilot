@@ -128,6 +128,10 @@ def match_history(symbol, days=45):
     cursor = start
     while cursor <= end:
         stop = min(cursor + 48 * 3600000 - 1, end)
+        # Avoid a trailing one-timestamp window (start-time == end-time).
+        # Preserve every millisecond while keeping each request below 48 hours.
+        if stop == end - 1:
+            stop -= 1
         pending.append((cursor, stop))
         cursor = stop + 1
     requests = 0
@@ -143,7 +147,8 @@ def match_history(symbol, days=45):
         if not isinstance(rows, list) or len(rows) > 500:
             raise HTXError("Unexpected history response")
         if len(rows) == 500:
-            if lo == hi:
+            # Both child windows must have a positive time interval.
+            if hi - lo < 3:
                 raise HTXError("History window saturated; no import")
             mid = (lo + hi) // 2
             pending.extend(((lo, mid), (mid + 1, hi)))
