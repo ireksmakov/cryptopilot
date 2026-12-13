@@ -2,6 +2,9 @@
 Never posts transactions. Even a clean result is not merge approval.
 """
 import argparse
+import json
+import sys
+from contextlib import redirect_stdout
 import math
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -74,7 +77,7 @@ def prefix_quantity(rows, asset, before):
                 and utc(r["utc"]) < before for l in r["legs"]
                 if l["asset"] == asset), ZERO)
 
-def audit(data, days):
+def audit(data, days, evidence=None):
     rows, expected, minima = journal(data, True)
     revision, tx, openings = snapshot()
     stored = [t for t in tx if t.exchange == "HTX" and t.type in ("buy","sell")]
@@ -88,6 +91,7 @@ def audit(data, days):
     used = set()
     seen_exec = set()
     matched = 0
+    evidence_rows = []
     rounding_matches = 0
     print("Database revision:", revision, flush=True)
     print("Working transactions:", len(tx))
@@ -123,6 +127,9 @@ def audit(data, days):
                 used.update(ids)
                 seen_exec.update(eids)
                 matched += 1
+                evidence_rows.append({"order_id":t.id,"asset":asset,"side":t.type,
+                    "utc":key[2].isoformat(),"match_kind":kind,"api_fill_count":len(current),
+                    "source_ids":sorted(ids),"observed_at":datetime.now(timezone.utc).isoformat()})
                 if kind == "price_rounding_candidate":
                     rounding_matches += 1
                     qty, price, _, _ = api_signature(current[0])
@@ -174,6 +181,9 @@ def audit(data, days):
     print("Unresolved movements, P2P links and fee aliases remain subject to review.")
     print("No database or exchange writes. No import approval.")
     print("MERGE PREFLIGHT:", "REVIEW REQUIRED" if issues else "OVERLAP CHECK OK")
+    if evidence is not None and not issues:
+        require(revision == revision2,"Revision changed during evidence collection")
+        evidence.update(revision=revision2, working_count=len(tx2), orders=evidence_rows)
     return 2 if issues else 0
 
 def self_test():
@@ -209,14 +219,117 @@ def self_test():
     require(prefix_quantity(rows,"BTC",before)==D("0.1"),"Exclusive opening cutoff")
     print("MERGE PREFLIGHT SELF TEST: OK")
 
+EVIDENCE_SQL = r"""
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '30s';
+LOCK TABLE owner_state IN SHARE MODE;
+LOCK TABLE cryptopilot_journal_review.runs,
+    cryptopilot_journal_review.events,
+    cryptopilot_journal_review.order_evidence,
+    cryptopilot_journal_review.order_links IN SHARE ROW EXCLUSIVE MODE;
+CREATE TEMP TABLE evidence_input (payload jsonb NOT NULL) ON COMMIT DROP;
+INSERT INTO evidence_input VALUES
+    (convert_from(decode('__PAYLOAD_HEX__','hex'),'UTF8')::jsonb);
+CREATE TEMP TABLE target_runs ON COMMIT DROP AS
+SELECT r.run_id,r.scenario FROM cryptopilot_journal_review.runs r
+CROSS JOIN evidence_input i
+WHERE r.exchange='HTX' AND r.status='review_only'
+  AND r.archive_sha256=i.payload->>'archive_sha256';
+CREATE TEMP TABLE evidence_orders ON COMMIT DROP AS
+SELECT o.* FROM evidence_input i CROSS JOIN LATERAL
+jsonb_to_recordset(i.payload->'orders') AS o(
+    order_id text, asset text, side text, utc timestamptz,
+    match_kind text, api_fill_count int, source_ids jsonb, observed_at timestamptz);
+CREATE TEMP TABLE evidence_links ON COMMIT DROP AS
+SELECT o.order_id,o.utc,o.side,s.source_id FROM evidence_orders o
+CROSS JOIN LATERAL jsonb_array_elements_text(o.source_ids) s(source_id);
+DO $check$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM owner_state o CROSS JOIN evidence_input i
+        WHERE o.id=1 AND o.revision=(i.payload->>'revision')::bigint
+          AND jsonb_array_length(o.payload->'tx')=(i.payload->>'working_count')::int
+    ) THEN RAISE EXCEPTION 'Working revision changed'; END IF;
+    IF (SELECT count(*) FROM target_runs)<>2
+       OR (SELECT count(DISTINCT scenario) FROM target_runs)<>2 THEN
+        RAISE EXCEPTION 'Expected two isolated scenarios';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM evidence_orders)
+       OR EXISTS (SELECT order_id FROM evidence_orders GROUP BY order_id HAVING count(*)<>1)
+       OR EXISTS (SELECT source_id FROM evidence_links GROUP BY source_id HAVING count(*)<>1)
+       OR EXISTS (SELECT 1 FROM evidence_orders WHERE api_fill_count<>jsonb_array_length(source_ids))
+    THEN RAISE EXCEPTION 'Invalid evidence cardinality'; END IF;
+    IF EXISTS (
+        SELECT 1 FROM target_runs r CROSS JOIN evidence_links l
+        LEFT JOIN cryptopilot_journal_review.events e
+          ON e.run_id=r.run_id AND e.category='exchange' AND e.source_id=l.source_id
+        WHERE e.source_id IS NULL OR e.event_utc IS DISTINCT FROM l.utc
+          OR e.disposition IS DISTINCT FROM ('spot_'||l.side)
+    ) THEN RAISE EXCEPTION 'Archive event differs from candidate'; END IF;
+    IF EXISTS (
+        SELECT 1 FROM evidence_orders e WHERE NOT EXISTS (
+            SELECT 1 FROM owner_state o CROSS JOIN LATERAL jsonb_array_elements(o.payload->'tx') t
+            WHERE o.id=1 AND t->>'id'=e.order_id AND t->>'exchange'='HTX'
+              AND t->>'asset'=e.asset AND t->>'type'=e.side
+        )
+    ) THEN RAISE EXCEPTION 'Working order not found'; END IF;
+    IF EXISTS (SELECT 1 FROM cryptopilot_journal_review.order_evidence e JOIN target_runs r USING(run_id))
+       OR EXISTS (SELECT 1 FROM cryptopilot_journal_review.order_links e JOIN target_runs r USING(run_id))
+    THEN RAISE EXCEPTION 'Evidence already exists'; END IF;
+    IF has_schema_privilege('cryptopilot','cryptopilot_journal_review','USAGE')
+    THEN RAISE EXCEPTION 'Unexpected application access'; END IF;
+END
+$check$;
+INSERT INTO cryptopilot_journal_review.order_evidence
+    (run_id,order_id,match_kind,api_fill_count,observed_at)
+SELECT r.run_id,o.order_id,o.match_kind,o.api_fill_count,o.observed_at
+FROM target_runs r CROSS JOIN evidence_orders o;
+INSERT INTO cryptopilot_journal_review.order_links
+    (run_id,category,source_id,order_id)
+SELECT r.run_id,'exchange',l.source_id,l.order_id
+FROM target_runs r CROSS JOIN evidence_links l;
+DO $check$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM target_runs r CROSS JOIN evidence_orders o
+        WHERE (SELECT count(*) FROM cryptopilot_journal_review.order_links l
+               WHERE l.run_id=r.run_id AND l.order_id=o.order_id)<>o.api_fill_count
+    ) THEN RAISE EXCEPTION 'Stored link count mismatch'; END IF;
+    RAISE NOTICE 'Order-level evidence and source links: OK (provisional)';
+END
+$check$;
+SELECT r.scenario,e.match_kind,count(*) AS orders,sum(e.api_fill_count) AS fills
+FROM target_runs r JOIN cryptopilot_journal_review.order_evidence e USING(run_id)
+GROUP BY r.scenario,e.match_kind ORDER BY 1,2;
+SELECT r.scenario,count(*) AS linked_source_rows
+FROM target_runs r JOIN cryptopilot_journal_review.order_links l USING(run_id)
+GROUP BY r.scenario ORDER BY 1;
+ROLLBACK;
+"""
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive")
     parser.add_argument("--sha256",required=True)
     parser.add_argument("--days",type=int,choices=range(1,120),default=45)
+    parser.add_argument("--evidence-sql",action="store_true",help="Emit private rollback-only SQL after successful read-only audit")
     args=parser.parse_args()
     with localcontext() as ctx:
         ctx.prec=70
+        if args.evidence_sql:
+            evidence={}
+            with redirect_stdout(sys.stderr):
+                self_test()
+                data,digest=load_archive(args.archive,args.sha256)
+                result=audit(data,args.days,evidence)
+            if result:
+                return result
+            require(bool(evidence.get("orders")),"No evidence collected")
+            evidence["archive_sha256"]=digest
+            encoded=json.dumps(evidence,allow_nan=False).encode("utf-8").hex()
+            print(EVIDENCE_SQL.replace("__PAYLOAD_HEX__",encoded))
+            return 0
         self_test()
         data,_=load_archive(args.archive,args.sha256)
         return audit(data,args.days)
