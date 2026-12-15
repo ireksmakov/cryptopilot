@@ -134,7 +134,10 @@ def list_plans(request: Request, response: Response,
 @router.get("/plans/{plan_id}")
 def get_plan(plan_id: UUID, request: Request, response: Response, execution: bool = False,
              candidates: bool = False, limit: int = Query(50, ge=1, le=100),
-             offset: int = Query(0, ge=0, le=100000), lifecycle: bool = False):
+             offset: int = Query(0, ge=0, le=100000), lifecycle: bool = False,
+             history: bool = False,
+             history_limit: Annotated[int, Query(ge=1, le=100)] = 50,
+             after_event_id: Annotated[int, Query(ge=0, le=9223372036854775807)] = 0):
     authorize(request)
     response.headers["Cache-Control"] = "no-store"
     try:
@@ -144,6 +147,24 @@ def get_plan(plan_id: UUID, request: Request, response: Response, execution: boo
             row = select_one(cur, plan_id)
             if row is None:
                 raise HTTPException(404, "Plan not found")
+            if history:
+                cur.execute("SELECT cryptopilot_planning.plan_history(%s,%s,%s) AS history",
+                            (plan_id, history_limit, after_event_id))
+                page = cur.fetchone()["history"]
+                if (not isinstance(page, dict)
+                        or page.get("scope") != "stored_plan_status_events_only"
+                        or page.get("plan_id") != str(plan_id)
+                        or not isinstance(page.get("events"), list)
+                        or len(page["events"]) > history_limit
+                        or type(page.get("has_more")) is not bool
+                        or "next_after_event_id" not in page):
+                    raise HTTPException(503, "Plan history unavailable")
+                cursor = page["next_after_event_id"]
+                if ((page["has_more"] and
+                     (type(cursor) is not int or cursor <= after_event_id))
+                        or (not page["has_more"] and cursor is not None)):
+                    raise HTTPException(503, "Plan history unavailable")
+                row["history"] = page
             if lifecycle:
                 cur.execute("SELECT cryptopilot_planning.lifecycle_status(%s) AS lifecycle, "
                             "cryptopilot_planning.cancellation_summary(%s) AS cancellation, "
