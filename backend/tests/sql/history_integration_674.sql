@@ -119,15 +119,17 @@ BEGIN
             RAISE EXCEPTION 'Coverage state mismatch: %',s;
         END IF;
     END LOOP;
-    IF cryptopilot_planning.owner_complete_plan(p,true)->>'result' IS DISTINCT FROM 'COMPLETED'
-       OR cryptopilot_planning.owner_archive_plan(p,true)->>'result' IS DISTINCT FROM 'ARCHIVED'
-    THEN
-        RAISE EXCEPTION 'Completion or archive failed';
+    IF cryptopilot_planning.owner_complete_plan(p,true)->>'result' IS DISTINCT FROM 'COMPLETED' THEN
+        RAISE EXCEPTION 'Completion failed';
     END IF;
-    IF cryptopilot_planning.owner_archive_plan(p,true)->>'result' IS DISTINCT FROM 'ALREADY_ARCHIVED'
-       OR cryptopilot_planning.lifecycle_status(p)->>'status' IS DISTINCT FROM 'ARCHIVED'
-    THEN
+    IF cryptopilot_planning.owner_archive_plan(p,true)->>'result' IS DISTINCT FROM 'ARCHIVED' THEN
+        RAISE EXCEPTION 'Archive failed';
+    END IF;
+    IF cryptopilot_planning.owner_archive_plan(p,true)->>'result' IS DISTINCT FROM 'ALREADY_ARCHIVED' THEN
         RAISE EXCEPTION 'Archive retry failed';
+    END IF;
+    IF cryptopilot_planning.lifecycle_status(p)->>'status' IS DISTINCT FROM 'ARCHIVED' THEN
+        RAISE EXCEPTION 'Final lifecycle mismatch';
     END IF;
     RAISE NOTICE '02 COMPLETION AND ARCHIVE: OK';
 END;
@@ -181,10 +183,11 @@ BEGIN
     IF cryptopilot_planning.lifecycle_status(p)->>'status' IS DISTINCT FROM 'PARTIAL' THEN
         RAISE EXCEPTION 'Partial status missing';
     END IF;
-    IF cryptopilot_planning.owner_cancel_plan(p,'Synthetic cancellation')->>'result' IS DISTINCT FROM 'CANCELLED'
-       OR cryptopilot_planning.owner_archive_plan(p,true)->>'result' IS DISTINCT FROM 'ARCHIVED'
-    THEN
-        RAISE EXCEPTION 'Cancellation or archive failed';
+    IF cryptopilot_planning.owner_cancel_plan(p,'Synthetic cancellation')->>'result' IS DISTINCT FROM 'CANCELLED' THEN
+        RAISE EXCEPTION 'Cancellation failed';
+    END IF;
+    IF cryptopilot_planning.owner_archive_plan(p,true)->>'result' IS DISTINCT FROM 'ARCHIVED' THEN
+        RAISE EXCEPTION 'Cancelled plan archive failed';
     END IF;
     RAISE NOTICE '04 PARTIAL CANCELLATION AND ARCHIVE: OK';
 END;
