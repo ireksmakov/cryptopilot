@@ -16,26 +16,77 @@ def run(args):
     require(p.returncode == 0, "Command failed: " + args[0])
     return p.stdout
 
+def parse_socket(line, proto, row):
+    # ss may include Netid before State. Anchor on the two numeric queues,
+    # not an absolute column index; -O keeps process details on one line.
+    match = re.fullmatch(
+        r"\s*(?:(tcp6?|udp6?)\s+)?([A-Z][A-Z0-9_-]*)\s+"
+        r"([0-9]+)\s+([0-9]+)\s+(\S+)\s+(\S+)(?:\s+(.*))?\s*",
+        line,
+    )
+    label = f"{proto} row {row}"
+    require(match is not None, label + ": unrecognized ss layout")
+    netid, state, _, _, endpoint, _, process = match.groups()
+    require(netid is None or netid.startswith(proto.lower()),
+            label + ": unexpected transport")
+    require(":" in endpoint, label + ": missing port separator")
+    host, port = endpoint.rsplit(":", 1)
+    require(port.isascii() and port.isdigit() and 0 <= int(port) <= 65535,
+            label + ": invalid numeric port")
+    # Handle scoped IPv6 printed with the scope either inside or outside
+    # brackets, and scoped IPv4 (for example the local DNS stub).
+    if host.startswith("["):
+        bracket = re.fullmatch(r"\[([^\[\]]+)\](?:%[^%\s\[\]]+)?", host)
+        require(bracket is not None, label + ": invalid address brackets")
+        host = bracket.group(1)
+    require("[" not in host and "]" not in host, label + ": invalid address")
+    host = host.split("%", 1)[0]
+    if host == "*":
+        loop = False
+    else:
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            raise SystemExit("STOP: " + label + ": unrecognized numeric address") from None
+        mapped = getattr(ip, "ipv4_mapped", None)
+        loop = ip.is_loopback or (mapped is not None and mapped.is_loopback)
+    return int(port), bool(loop), process or ""
+
 def sockets(proto):
-    output = run(["ss", "-H", "-ltnp" if proto == "TCP" else "-lunp"])
-    rows = []
-    for line in output.splitlines():
-        fields = line.split()
-        require(len(fields) >= 5, "Unrecognized ss row")
-        host, port = fields[3].rsplit(":", 1)
-        host = host.strip("[]").split("%", 1)[0]
-        require(port.isdigit(), "Unrecognized port")
-        if host == "*":
-            loop = False
-        else:
-            try:
-                loop = ipaddress.ip_address(host).is_loopback
-            except ValueError:
-                raise SystemExit("STOP: Unrecognized local socket address")
-        rows.append((int(port), loop, " ".join(fields[5:])))
-    return rows
+    require(proto in ("TCP", "UDP"), "Unexpected transport")
+    output = run(["ss", "-H", "-O", "-n", "-l",
+                  "-t" if proto == "TCP" else "-u", "-p"])
+    return [parse_socket(line, proto, i)
+            for i, line in enumerate(output.splitlines(), 1) if line.strip()]
+
+def parser_self_test():
+    examples = [
+        ("LISTEN 0 128 127.0.0.1:8000 0.0.0.0:* users:((\"python\",pid=7,fd=3))", "TCP", 8000, True),
+        ("tcp LISTEN 0 128 0.0.0.0:443 0.0.0.0:*", "TCP", 443, False),
+        ("LISTEN 0 128 [::1]:5432 [::]:*", "TCP", 5432, True),
+        ("LISTEN 0 128 [::]:443 [::]:*", "TCP", 443, False),
+        ("udp UNCONN 0 0 127.0.0.53%lo:53 0.0.0.0:*", "UDP", 53, True),
+        ("UNCONN 0 0 [fe80::1%eth0]:546 [::]:*", "UDP", 546, False),
+        ("udp6 UNCONN 0 0 [fe80::1]%eth0:546 [::]:*", "UDP", 546, False),
+        ("UNCONN 0 0 *:68 *:*", "UDP", 68, False),
+        ("LISTEN 0 128 [::ffff:127.0.0.1]:8000 [::]:*", "TCP", 8000, True),
+        ("LISTEN 0 128 ::1:8000 :::*", "TCP", 8000, True),
+    ]
+    for i, (line, proto, port, loop) in enumerate(examples, 1):
+        require(parse_socket(line, proto, i)[:2] == (port, loop),
+                "Parser fixture mismatch")
+    invalid = ["not a socket", "LISTEN 0 128 invalid:8000 *:*",
+               "LISTEN 0 128 127.0.0.1:bad *:*"]
+    for i, line in enumerate(invalid, 1):
+        try:
+            parse_socket(line, "TCP", i)
+        except SystemExit:
+            continue
+        raise SystemExit("STOP: malformed parser fixture accepted")
+    print("SOCKET PARSER SELF-TEST: 13/13 OK")
 
 def main():
+    parser_self_test()
     require(os.geteuid() == 0, "Root needed for socket inspection")
     firewall = run(["ufw", "status", "verbose"])
     require(re.search(r"^Status:\s+active\s*$", firewall, re.M), "UFW not active")
