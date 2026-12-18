@@ -37,7 +37,13 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers["cache-control"], "no-store")
         self.assertEqual(response.json()["history"], page())
-        self.cur.execute.assert_any_call("SET TRANSACTION READ ONLY")
+        # The deployed baseline uses a stronger consistent-snapshot read.
+        # Both forms must establish a read-only transaction before history SQL.
+        sql_calls = [c.args[0] for c in self.cur.execute.call_args_list if c.args]
+        self.assertIn(sql_calls[0], (
+            "SET TRANSACTION READ ONLY",
+            "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY",
+        ))
         self.cur.execute.assert_any_call("SET LOCAL statement_timeout = '5s'")
         self.cur.execute.assert_any_call("SELECT cryptopilot_planning.plan_history(%s,%s,%s) AS history", (PLAN, 1, 0))
 
