@@ -135,6 +135,8 @@ def list_plans(request: Request, response: Response,
 def get_plan(plan_id: UUID, request: Request, response: Response, execution: bool = False,
              candidates: bool = False, limit: int = Query(50, ge=1, le=100),
              offset: int = Query(0, ge=0, le=100000), lifecycle: bool = False,
+             completion: bool = False,
+             archive: bool = False,
              history: bool = False,
              history_limit: Annotated[int, Query(ge=1, le=100)] = 50,
              after_event_id: Annotated[int, Query(ge=0, le=9223372036854775807)] = 0):
@@ -142,7 +144,7 @@ def get_plan(plan_id: UUID, request: Request, response: Response, execution: boo
     response.headers["Cache-Control"] = "no-store"
     try:
         with psycopg.connect(DSN, row_factory=dict_row) as conn, conn.cursor() as cur:
-            cur.execute("SET TRANSACTION READ ONLY")
+            cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             cur.execute("SET LOCAL statement_timeout = '5s'")
             row = select_one(cur, plan_id)
             if row is None:
@@ -167,14 +169,56 @@ def get_plan(plan_id: UUID, request: Request, response: Response, execution: boo
                 row["history"] = page
             if lifecycle:
                 cur.execute("SELECT cryptopilot_planning.lifecycle_status(%s) AS lifecycle, "
-                            "cryptopilot_planning.cancellation_summary(%s) AS cancellation, "
-                            "cryptopilot_planning.terminal_summary(%s) AS terminal", (plan_id, plan_id, plan_id))
+                            "cryptopilot_planning.cancellation_summary(%s) AS cancellation", (plan_id, plan_id))
                 state = cur.fetchone()
                 if not isinstance(state["lifecycle"], dict) or state["lifecycle"].get("scope") != "owner_confirmed_links_only":
                     raise HTTPException(503, "Plan lifecycle unavailable")
                 row["lifecycle"] = state["lifecycle"]
                 row["cancellation"] = state["cancellation"]
-                row["terminal"] = state["terminal"]
+            if completion:
+                cur.execute(
+                    "SELECT cryptopilot_planning."
+                    "completion_summary(%s) AS completion",
+                    (plan_id,)
+                )
+                completed = cur.fetchone()["completion"]
+
+                if completed is not None and (
+                    not isinstance(completed, dict)
+                    or not isinstance(
+                        completed.get("financial_snapshot"),
+                        dict
+                    )
+                ):
+                    raise HTTPException(
+                        503, "Plan completion unavailable"
+                    )
+
+                row["completion"] = completed
+
+            if archive:
+                cur.execute(
+                    "SELECT cryptopilot_planning."
+                    "archive_summary(%s) AS archive",
+                    (plan_id,)
+                )
+                archived = cur.fetchone()["archive"]
+
+                if archived is not None and (
+                    not isinstance(archived, dict)
+                    or not isinstance(
+                        archived.get("archive_snapshot"),
+                        dict
+                    )
+                    or archived.get("terminal_status")
+                    not in ("COMPLETED", "CANCELLED")
+                ):
+                    raise HTTPException(
+                        503, "Plan archive unavailable"
+                    )
+
+                row["archive"] = archived
+
             if execution:
                 cur.execute("SELECT cryptopilot_planning.execution_summary(%s) AS summary", (plan_id,))
                 summary = cur.fetchone()["summary"]
@@ -322,38 +366,110 @@ def save_plan_cancellation(plan_id, data):
         raise HTTPException(503, "Cancellation unavailable") from None
 
 
-class PlanTerminalAction(PlanCancellation):
-    action: Literal["complete", "archive"]
+
+class PlanCompletion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["complete"]
+    confirm: bool = Field(strict=True)
+
+    @model_validator(mode="after")
+    def explicit_completion(self):
+        if self.confirm is not True:
+            raise ValueError("Explicit completion required")
+        return self
 
 
-def save_terminal_action(plan_id, data):
-    allowed = {"complete": ("COMPLETED", "ALREADY_COMPLETED"),
-               "archive": ("ARCHIVED", "ALREADY_ARCHIVED")}
+class PlanArchiving(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["archive"]
+    confirm: bool = Field(strict=True)
+
+    @model_validator(mode="after")
+    def explicit_archiving(self):
+        if self.confirm is not True:
+            raise ValueError("Explicit archiving required")
+        return self
+
+
+def save_terminal_operation(plan_id, data):
+    if data.action == "complete":
+        query = (
+            "SELECT cryptopilot_planning."
+            "owner_complete_plan(%s,%s) AS result"
+        )
+        expected = ("COMPLETED", "ALREADY_COMPLETED")
+
+    elif data.action == "archive":
+        query = (
+            "SELECT cryptopilot_planning."
+            "owner_archive_plan(%s,%s) AS result"
+        )
+        expected = ("ARCHIVED", "ALREADY_ARCHIVED")
+
+    else:
+        raise HTTPException(422, "Invalid lifecycle action")
+
     try:
-        with psycopg.connect(DSN, row_factory=dict_row) as conn, conn.cursor() as cur:
-            cur.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
-            cur.execute("SET LOCAL statement_timeout = '5s'")
-            cur.execute("SET LOCAL lock_timeout = '3s'")
-            cur.execute("SELECT cryptopilot_planning.owner_terminal_action(%s,%s,%s) AS result",
-                        (plan_id, data.action, data.reason))
+        with psycopg.connect(
+            DSN, row_factory=dict_row
+        ) as conn, conn.cursor() as cur:
+
+            cur.execute(
+                "SET TRANSACTION ISOLATION LEVEL READ COMMITTED"
+            )
+            cur.execute(
+                "SET LOCAL statement_timeout = '5s'"
+            )
+            cur.execute(
+                "SET LOCAL lock_timeout = '3s'"
+            )
+            cur.execute(query, (plan_id, data.confirm))
+
             result = cur.fetchone()["result"]
-            if not isinstance(result, dict) or result.get("result") not in allowed[data.action]:
-                raise HTTPException(503, "Plan action unavailable")
-        return result
+
+            if (
+                not isinstance(result, dict)
+                or result.get("result") not in expected
+            ):
+                raise HTTPException(
+                    503, "Lifecycle operation unavailable"
+                )
+
+            return result
+
     except psycopg.Error as exc:
         if exc.sqlstate == "P0002":
-            raise HTTPException(404, "Plan not found") from None
+            raise HTTPException(
+                404, "Plan not found"
+            ) from None
+
         if exc.sqlstate in ("23505", "23514"):
-            raise HTTPException(409, "Plan not eligible or decision conflicts") from None
+            raise HTTPException(
+                409, "Lifecycle operation conflicts with stored plan"
+            ) from None
+
         if exc.sqlstate == "22023":
-            raise HTTPException(422, "Invalid plan action") from None
-        raise HTTPException(503, "Plan action unavailable") from None
+            raise HTTPException(
+                422, "Invalid lifecycle operation"
+            ) from None
+
+        raise HTTPException(
+            503, "Lifecycle operation unavailable"
+        ) from None
+
+
+def save_plan_completion(plan_id, data):
+    return save_terminal_operation(plan_id, data)
+
+
+def save_plan_archiving(plan_id, data):
+    return save_terminal_operation(plan_id, data)
 
 
 @router.post("/plans/{plan_id}")
 async def post_execution_confirmation(plan_id: UUID, request: Request, response: Response):
     # Existing owner-only nginx route, proxy token, same-origin and JSON checks.
-    # Explicit owner decisions only; never contacts HTX or accepts execution economics.
+    # Explicit confirmation or cancellation; never contacts HTX or accepts execution economics.
     authorize(request, write=True)
     response.headers["Cache-Control"] = "no-store"
     body = bytearray()
@@ -361,16 +477,33 @@ async def post_execution_confirmation(plan_id: UUID, request: Request, response:
         if len(body) + len(chunk) > 16384:
             raise HTTPException(413, "Confirmation too large")
         body.extend(chunk)
+    # CRYPTOPILOT 67.3: explicit terminal operations.
+    try:
+        completion = PlanCompletion.model_validate_json(bytes(body))
+    except (ValidationError, ValueError):
+        completion = None
+
+    if completion is not None:
+        return await run_in_threadpool(
+            save_plan_completion, plan_id, completion
+        )
+
+    try:
+        archiving = PlanArchiving.model_validate_json(bytes(body))
+    except (ValidationError, ValueError):
+        archiving = None
+
+    if archiving is not None:
+        return await run_in_threadpool(
+            save_plan_archiving, plan_id, archiving
+        )
+
     try:
         data = ExecutionConfirmation.model_validate_json(bytes(body))
     except (ValidationError, ValueError):
         try:
             cancellation = PlanCancellation.model_validate_json(bytes(body))
         except (ValidationError, ValueError):
-            try:
-                terminal = PlanTerminalAction.model_validate_json(bytes(body))
-            except (ValidationError, ValueError):
-                raise HTTPException(422, "Invalid explicit plan decision") from None
-            return await run_in_threadpool(save_terminal_action, plan_id, terminal)
+            raise HTTPException(422, "Invalid explicit lifecycle operation") from None
         return await run_in_threadpool(save_plan_cancellation, plan_id, cancellation)
     return await run_in_threadpool(save_execution_confirmation, plan_id, data)
