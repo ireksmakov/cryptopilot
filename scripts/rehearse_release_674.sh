@@ -197,11 +197,11 @@ BEGIN
     SELECT count(*) INTO n FROM cryptopilot_planning.topup_plans;
     IF n <> (SELECT count(*) FROM cryptopilot_execution.plan_status_events)
        OR EXISTS (
-           SELECT 1 FROM cryptopilot_planning.topup_plans p
-           LEFT JOIN cryptopilot_execution.plan_status_events h ON h.plan_id=p.plan_id
+           SELECT 1 FROM cryptopilot_planning.topup_plans tp
+           LEFT JOIN cryptopilot_execution.plan_status_events h ON h.plan_id=tp.plan_id
            WHERE h.event_type IS DISTINCT FROM 'PLAN_CREATED'
               OR h.source IS DISTINCT FROM 'RECONSTRUCTED'
-              OR h.occurred_at IS DISTINCT FROM p.created_at
+              OR h.occurred_at IS DISTINCT FROM tp.created_at
               OR h.new_status IS DISTINCT FROM 'AWAITING_CONFIRMATION'
        ) THEN
         RAISE EXCEPTION 'History baseline mismatch';
