@@ -1,0 +1,73 @@
+name: CRYPTOPILOT 67.4 independent ingress check
+on:
+  push:
+    branches:
+      - feature/67.4-plan-history
+    paths:
+      - .github/workflows/verify-external-ingress-674.yml
+permissions: {}
+jobs:
+  external-ipv4:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check confirmed VPS IPv4 and three TCP ports
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import ipaddress
+          import socket
+          import ssl
+          import sys
+
+          host = "cryptopilot.fizmat-course.com"
+          # Match the previously owner-supplied VPS IPv4 without logging its value.
+          expected = "b438960d425cfeec5269de99b422abc156669799515221c7d4b089f33482818d"
+          addresses = {entry[4][0] for entry in socket.getaddrinfo(
+              host, 443, socket.AF_INET, socket.SOCK_STREAM)}
+          if len(addresses) != 1:
+              sys.exit("INCONCLUSIVE: DNS must resolve to one confirmed IPv4")
+          address = addresses.pop()
+          ip = ipaddress.IPv4Address(address)
+          if not ip.is_global or ip.is_multicast or hashlib.sha256(address.encode()).hexdigest() != expected:
+              sys.exit("INCONCLUSIVE: target differs from confirmed VPS address")
+          print("Confirmed target IPv4 DNS match: OK", flush=True)
+          v6 = "unknown"
+          try:
+              v6 = "present" if socket.getaddrinfo(host, 443, socket.AF_INET6, socket.SOCK_STREAM) else "none"
+          except socket.gaierror as exc:
+              if exc.errno in (socket.EAI_NONAME, getattr(socket, "EAI_NODATA", socket.EAI_NONAME)):
+                  v6 = "none reported"
+          print("DNS IPv6:", v6, "(not tested)", flush=True)
+
+          def probe(port):
+              try:
+                  with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as conn:
+                      conn.settimeout(4)
+                      conn.connect((address, port))
+                      if port == 443:
+                          with ssl.create_default_context().wrap_socket(conn, server_hostname=host):
+                              return "TLS_OK"
+                      return "CONNECTED"
+              except ConnectionRefusedError:
+                  return "REFUSED"
+              except TimeoutError:
+                  return "TIMEOUT"
+              except OSError:
+                  return "TRANSPORT_ERROR"
+
+          tls = probe(443)
+          print("IPv4 443:", tls, flush=True)
+          if tls != "TLS_OK":
+              sys.exit("INCONCLUSIVE: HTTPS positive control failed")
+          ok = True
+          for port in (5432, 8767):
+              outcomes = [probe(port), probe(port)]
+              print("IPv4", port, ":", ", ".join(outcomes), flush=True)
+              ok = ok and all(x in ("REFUSED", "TIMEOUT") for x in outcomes)
+          if not ok:
+              sys.exit("NO-GO: protected port reachable or check inconclusive")
+          print("INDEPENDENT_IPV4_CHECK_PASSED")
+          print("This result covers one target IPv4 from this runner only.")
+          PY
