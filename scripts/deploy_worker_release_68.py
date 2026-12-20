@@ -64,6 +64,27 @@ def replace(target,data):
         os.replace(tmp,target)
     finally: tmp.unlink(missing_ok=True)
 
+def current_blob(target):
+    require(not target.is_symlink(),"Unexpected symlink: "+target.name)
+    if not target.exists():
+        return None
+    require(target.is_file() and target.stat().st_size<=LIMIT,"Unexpected file: "+target.name)
+    return blob(target.read_bytes())
+
+def install_missing(target,data):
+    # Publish a complete readable static file, without overwriting an existing file.
+    fd,name=tempfile.mkstemp(prefix=".cp-worker-",dir=target.parent)
+    tmp=Path(name)
+    try:
+        with os.fdopen(fd,"wb") as stream:
+            stream.write(data)
+            os.fchmod(stream.fileno(),0o644)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(tmp,target)
+    finally:
+        tmp.unlink(missing_ok=True)
+
 def interrupted(signum,frame):
     raise RuntimeError("Interrupted")
 
@@ -93,6 +114,11 @@ def main():
     for path,name in (("/","index.html"),("/index.html","index.html"),("/sw.js","sw.js")):
         anon[path]=request(path)[0]
         status,digest,mime,cache=request(path,auth)
+        if name=="sw.js" and status==404:
+            require(anon[path]==401,"Missing worker route is not protected")
+            observed[name]=None
+            print("WORKER ABSENT: first installation allowed",flush=True)
+            continue
         require(status==200 and digest in (OLD[name],NEW[name]),"Unexpected served file: "+path)
         require(("text/html" in mime if name=="index.html" else "javascript" in mime),"Unexpected MIME: "+path)
         if name in observed: require(observed[name]==digest,"HTML route mismatch")
@@ -103,36 +129,57 @@ def main():
         root=match.group(1).strip().strip('"').strip("'")
         if not root.startswith("/") or "$" in root: continue
         p=Path(root).resolve()
-        if all((p/n).is_file() and not (p/n).is_symlink() and (p/n).stat().st_size<=LIMIT and blob((p/n).read_bytes())==observed[n] for n in NEW):
+        if all(not (p/n).is_symlink() and
+               ((not (p/n).exists()) if observed[n] is None else
+                ((p/n).is_file() and (p/n).stat().st_size<=LIMIT and
+                 blob((p/n).read_bytes())==observed[n])) for n in NEW):
             candidates.add(p)
     require(len(candidates)==1,"Could not uniquely identify served frontend files")
     root=candidates.pop()
-    original={n:(root/n).read_bytes() for n in NEW}
+    original={}
     for n in NEW:
-        require(blob(original[n])==observed[n],"Concurrent file change")
-        subprocess.run(["cp","-a","--",str(root/n),str(out/(n+".before"))],check=True)
-        require(blob((out/(n+".before")).read_bytes())==observed[n],"Backup mismatch")
+        target=root/n
+        require(current_blob(target)==observed[n],"Concurrent file change")
+        if observed[n] is None:
+            require(n=="sw.js","Only missing worker may be installed")
+            original[n]=None
+            (out/"sw.js.was-absent").write_text("Worker absent before release\n")
+        else:
+            original[n]=target.read_bytes()
+            require(blob(original[n])==observed[n],"Concurrent file change")
+            subprocess.run(["cp","-a","--",str(target),str(out/(n+".before"))],check=True)
+            require(blob((out/(n+".before")).read_bytes())==observed[n],"Backup mismatch")
     print("PRIVATE BACKUP:",out,flush=True)
     changed=[]
     try:
         for n in ("sw.js","index.html"):
-            require(blob((root/n).read_bytes())==observed[n],"Concurrent file change")
+            require(current_blob(root/n)==observed[n],"Concurrent file change")
             if observed[n]!=NEW[n]:
-                changed.append(n)
-                replace(root/n,files[n])
+                if observed[n] is None:
+                    install_missing(root/n,files[n])
+                    changed.append(n)
+                    print("WORKER FIRST INSTALLATION: OK",flush=True)
+                else:
+                    changed.append(n)
+                    replace(root/n,files[n])
         for path,name in (("/","index.html"),("/index.html","index.html"),("/sw.js","sw.js")):
             require(request(path)[0]==anon[path],"Authorization status changed")
             status,digest,mime,cache=request(path,auth)
             require(status==200 and digest==NEW[name],"New file not served: "+path)
             require(("text/html" in mime if name=="index.html" else "javascript" in mime),"Unexpected MIME: "+path)
-            if name=="index.html":
-                require("no-cache" in cache or "no-store" in cache,"HTML revalidation missing")
+            require("no-cache" in cache or "no-store" in cache,"Revalidation missing: "+path)
             print(path,"NEW SOURCE: OK; CACHE:",cache or "not set",flush=True)
         subprocess.run(["systemctl","is-active","nginx","cryptopilot-api.service"],check=True)
     except BaseException:
         for n in reversed(changed):
-            if blob((root/n).read_bytes())==NEW[n]:
-                replace(root/n,original[n])
+            now=current_blob(root/n)
+            if now==NEW[n]:
+                if original[n] is None:
+                    (root/n).unlink()
+                else:
+                    replace(root/n,original[n])
+            elif now==observed[n]:
+                continue
             else:
                 print("REVIEW REQUIRED: unexpected current file",n)
         print("ROLLBACK ATTEMPTED; REVIEW BEFORE RETRY")
