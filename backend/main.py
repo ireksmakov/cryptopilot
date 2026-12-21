@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, localcontext
 from htx_private import spot_balances
 from htx_valuation import snapshot as official_htx_valuation, ValuationError
+from htx_candles import snapshot as htx_candle_snapshot, PERIODS
 from state_api import router as state_router, authorize, DSN
 
 app = FastAPI(title="CRYPTOPILOT", docs_url=None, redoc_url=None, openapi_url=None)
@@ -97,9 +98,35 @@ def historical_review_snapshot():
 @app.get("/market")
 def market_quotes(request: Request, response: Response,
                   history_asset: str | None = None, days: int = 30, balances: bool = False,
-                  openings: bool = False, review: bool = False, valuation: bool = False):
+                  openings: bool = False, review: bool = False, valuation: bool = False,
+                  candle_asset: str | None = None):
     authorize(request)
     response.headers["Cache-Control"] = "no-store"
+    if candle_asset is not None:
+        if valuation or review or openings or balances or history_asset is not None:
+            raise HTTPException(422, "Choose one market operation")
+        if not re.fullmatch(r"[A-Z0-9]{1,40}", candle_asset) or candle_asset == "USDT" or days not in PERIODS:
+            raise HTTPException(422, "Invalid candle request")
+        try:
+            data = htx_candle_snapshot(candle_asset, days)
+            # Convert each complete OHLC bar at the CBR rate for its opening date.
+            # Missing FX leaves USDT candles available; no interpolated values.
+            with psycopg.connect(DSN) as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SET TRANSACTION READ ONLY")
+                    cur.execute("SET LOCAL statement_timeout = '5s'")
+                    cur.execute("""
+                        SELECT t, f.rate
+                        FROM unnest(%s::bigint[]) AS times(t)
+                        LEFT JOIN fx_rates f
+                          ON f.source='CBR' AND f.pair='USD/RUB'
+                         AND f.rate_date=(to_timestamp(t) AT TIME ZONE 'Europe/Moscow')::date
+                    """, ([c["time"] for c in data["candles"]],))
+                    rates = dict(cur.fetchall())
+            return {**data, "candles":[{**c, "fx": None if rates.get(c["time"]) is None
+                                       else str(rates[c["time"]])} for c in data["candles"]]}
+        except (ValueError, psycopg.Error):
+            raise HTTPException(503, "HTX candles temporarily unavailable") from None
     if valuation:
         if review or openings or balances or history_asset is not None:
             raise HTTPException(422, "Choose one market operation")
