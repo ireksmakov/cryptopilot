@@ -8,6 +8,7 @@ from threading import Lock
 from datetime import datetime, timezone
 from decimal import Decimal, localcontext
 from htx_private import spot_balances
+from htx_valuation import snapshot as official_htx_valuation, ValuationError
 from state_api import router as state_router, authorize, DSN
 
 app = FastAPI(title="CRYPTOPILOT", docs_url=None, redoc_url=None, openapi_url=None)
@@ -96,9 +97,16 @@ def historical_review_snapshot():
 @app.get("/market")
 def market_quotes(request: Request, response: Response,
                   history_asset: str | None = None, days: int = 30, balances: bool = False,
-                  openings: bool = False, review: bool = False):
+                  openings: bool = False, review: bool = False, valuation: bool = False):
     authorize(request)
     response.headers["Cache-Control"] = "no-store"
+    if valuation:
+        if review or openings or balances or history_asset is not None:
+            raise HTTPException(422, "Choose one market operation")
+        try:
+            return official_htx_valuation()
+        except ValuationError:
+            raise HTTPException(503, "HTX valuation temporarily unavailable") from None
     if review:
         if openings or balances or history_asset is not None:
             raise HTTPException(422, "Choose one market operation")
