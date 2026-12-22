@@ -1,4 +1,4 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#eaf4ff"><link rel="manifest" href="manifest.json"><meta name="cryptopilot-release" content="20261222.1"><title>CRYPTOPILOT</title><style>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#eaf4ff"><link rel="manifest" href="manifest.json"><meta name="cryptopilot-release" content="20261222.2"><title>CRYPTOPILOT</title><style>
 :root{font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:#101828;background:#edf6ff;font-variant-numeric:tabular-nums;--blue:#365eea;--muted:#68788b;--line:#e3ebf4}*{box-sizing:border-box}body{margin:0}header{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:3}header>div{max-width:1250px;margin:auto;padding:18px 22px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}h1{font-size:22px;margin:0;letter-spacing:-.7px}small,.muted{color:var(--muted);font-size:13px}button,input,select{font:inherit}button{cursor:pointer;border:0;border-radius:10px;padding:10px 14px;background:#e9effa;color:#243b63;font-weight:600}button.active,button.primary{background:var(--blue);color:white}button:disabled{opacity:.5;cursor:not-allowed}main{max-width:1250px;margin:auto;padding:24px;display:grid;grid-template-columns:230px minmax(0,1fr);gap:20px}nav{display:flex;flex-direction:column;gap:7px;align-self:start;position:sticky;top:90px}nav button{text-align:left;background:transparent}section{min-width:0}.card{background:white;border:1px solid var(--line);border-radius:18px;padding:20px;margin-bottom:16px;box-shadow:0 3px 14px #23578308}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.metric{padding:14px;background:#f5f9ff;border-radius:12px}.big{font-size:clamp(28px,5vw,44px);font-weight:750;letter-spacing:-1.5px;margin:8px 0}.value{font-size:22px;font-weight:700;margin-top:7px}.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.red{color:#d73752}.green{color:#009d78}h2{font-size:19px;margin:0 0 16px}h3{font-size:15px;margin:0 0 12px}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px;white-space:nowrap}th,td{text-align:right;padding:14px 9px;border-bottom:1px solid var(--line)}th{font-weight:500;color:var(--muted)}th:first-child,td:first-child{text-align:left}.coin{display:inline-grid;place-items:center;width:29px;height:29px;border-radius:50%;background:#e7efff;color:#345be1;margin-right:8px;font-weight:700}.coin.BTC{background:#f7931a;color:white}.coin.USDT{background:#26a17b;color:white}label{display:block;font-size:13px;color:var(--muted);margin:4px 0}input,select{width:100%;padding:11px;border:1px solid #dce5ee;border-radius:9px;background:white;color:#101828}form .grid{margin:12px 0}.notice{background:#f0f5ff;padding:12px;border-radius:10px;font-size:13px;color:#49617e;line-height:1.5}.donut{width:152px;height:152px;border-radius:50%;display:grid;place-items:center;flex-shrink:0}.donut span{width:105px;height:105px;border-radius:50%;background:white;display:grid;place-items:center;font-weight:700}.legend{flex:1;min-width:145px}.legend div{display:flex;justify-content:space-between;margin:10px 0;font-size:14px}.bar{height:7px;background:#e8eef6;border-radius:9px;overflow:hidden}.bar i{display:block;height:100%;background:#365eea}.warn{color:#a36713;font-size:13px}svg{width:100%;height:auto;max-height:340px}a{color:#365eea}.right{margin-left:auto}.hide{display:none!important}@media(max-width:720px){main{display:block;padding:12px 12px 90px}header>div{padding:13px 14px}h1{font-size:19px}nav{position:fixed;bottom:0;top:auto;left:0;right:0;z-index:4;background:#fff;display:flex;flex-direction:row;overflow:auto;border-top:1px solid var(--line);padding:8px 5px max(8px,env(safe-area-inset-bottom));gap:2px}nav button{font-size:12px;text-align:center;flex:1;white-space:nowrap;padding:11px 8px}.card{padding:15px;border-radius:15px}.value{font-size:17px}.grid{gap:8px}th,td{padding:12px 7px}.donut{width:125px;height:125px}.donut span{width:87px;height:87px}}
 .pnl-link{display:flex;align-items:center;gap:8px;background:none;padding:0;border-radius:4px;font-weight:400;text-align:left;font-size:inherit}.pnl-link.green{color:#009d78}.pnl-link.red{color:#d73752}.pnl-link.muted{color:var(--muted)}.pnl-arrow{color:var(--muted);font-size:22px;line-height:1}.overview-pnl-day,.pnl-link.overview-pnl-all,.overview-pnl-all .pnl-arrow{color:#000}.pnl-dialog{border:0;border-radius:20px;width:min(560px,calc(100% - 32px));max-height:90dvh;padding:24px;background:#fff;color:#101828;box-shadow:0 12px 60px #10182833;overflow:auto}.pnl-dialog::backdrop{background:#26385270}.pnl-handle{width:44px;height:5px;border-radius:10px;background:#ccd5e3;margin:0 auto 22px}.pnl-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.pnl-head h2{margin:0;font-size:21px}.pnl-close{background:transparent;color:var(--muted);font-size:24px;padding:4px 10px}.pnl-hero{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:12px 0 22px}.pnl-hero .big{margin:0}.pnl-percent{padding:8px 12px;border-radius:10px;font-weight:700;background:#eef2f7;color:var(--muted)}.pnl-percent.green{background:#009d78;color:white}.pnl-percent.red{background:#d73752;color:white}.pnl-detail{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:15px 0;border-bottom:1px solid var(--line)}.pnl-detail span{color:var(--muted)}.pnl-detail b{text-align:right}.pnl-explain{margin-top:18px;background:#f0f5fa;border-radius:12px;padding:14px;line-height:1.55;font-size:14px;color:var(--muted)}.pnl-explain summary{cursor:pointer;font-weight:600;color:#101828}.pnl-explain p{margin:10px 0 0}.pnl-explain b{color:#101828}@media(max-width:720px){.pnl-dialog{position:fixed;inset:auto 0 0;margin:0;width:100%;max-width:none;border-radius:22px 22px 0 0;padding:14px 18px max(24px,env(safe-area-inset-bottom));max-height:88dvh}}
 .accounted-distribution{margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}.accounted-distribution h3{font-size:16px;margin:0 0 12px;font-weight:700}.asset-period{display:inline-flex;gap:3px;padding:3px;background:#eef2f8;border-radius:10px}.asset-period button{background:transparent;padding:7px 12px;font-size:13px;white-space:nowrap}.asset-period button.active{background:var(--blue);color:#fff}.metric-help{padding:0 3px;background:transparent;color:#64748b;font-size:16px;line-height:1.2;vertical-align:middle}.metric-hint{margin-top:7px;padding:8px;border-radius:7px;background:#fff;color:#49617e;font-size:12px;line-height:1.4}.metric-hint[hidden]{display:none}.rebalance-table th:last-child,.rebalance-table td:last-child{text-align:left}.htx-balance-freshness{display:block;min-height:1.5em;line-height:1.5}.htx-balance-freshness.warn{color:#94641b}.htx-live-distribution{margin:12px 0 16px}.htx-live-distribution h3{margin:0 0 12px}.htx-live-distribution .donut>span{display:flex;flex-direction:column;justify-content:center;gap:2px}.htx-live-distribution .donut strong{font-size:22px;line-height:1}.htx-live-distribution .donut small{font-size:12px}.htx-live-distribution .legend>div{overflow-wrap:anywhere}.htx-live-distribution .legend .bar{margin:0 0 8px}.htx-live-list{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}.htx-live-list h3{margin:0 0 8px}.htx-live-list .asset-period{margin-bottom:4px}.htx-live-list .balance-table th:last-child,.htx-live-list .balance-table td:last-child{text-align:right}.htx-live-list .actual-pnl{display:inline-block;text-align:right;white-space:nowrap;line-height:1.45}.htx-live-list .actual-pnl-source{display:inline-block;font-size:10px;color:var(--muted);white-space:nowrap;background:transparent;padding:2px 0;font-weight:400}.htx-live-list .actual-trades-note{display:inline-block;max-width:110px;white-space:normal;font-size:10px;color:#946000;line-height:1.3}.htx-info-button{border:0;background:transparent;color:var(--muted);font-size:20px;padding:4px 8px;line-height:1.2}.htx-info-body{line-height:1.5;font-size:14px}.htx-info-body p{margin:12px 0}.htx-small-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:12px 0 4px}.htx-small-toggle button{width:100%;text-align:left;white-space:normal;display:flex;align-items:center;justify-content:space-between;gap:8px}.htx-small-toggle small{display:block}.balance-table table{font-size:12px}.balance-table th,.balance-table td{padding:10px 6px}.balance-table td:last-child,.balance-table th:last-child{text-align:left}.balance-table td:last-child span{font-size:12px;white-space:normal}.balance-table .scroll{margin-top:8px;overscroll-behavior-x:contain}#htxLiveAssetTable{--asset-fixed:68px;--qty-fixed:114px;min-width:0}#htxLiveAssetTable .scroll{position:relative;isolation:isolate;overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}#htxLiveAssetTable .htx-pinned-table{border-collapse:separate;border-spacing:0;table-layout:fixed;width:100%;min-width:calc(var(--asset-fixed) + var(--qty-fixed) + 554px)}#htxLiveAssetTable col:nth-child(1){width:var(--asset-fixed)}#htxLiveAssetTable col:nth-child(2){width:var(--qty-fixed)}#htxLiveAssetTable col:nth-child(3){width:160px}#htxLiveAssetTable col:nth-child(4){width:132px}#htxLiveAssetTable col:nth-child(5){width:142px}#htxLiveAssetTable :is(th,td){box-sizing:border-box;white-space:normal;overflow-wrap:anywhere}#htxLiveAssetTable :is(th,td):first-child{position:sticky;left:0;z-index:2;background:#fff;text-align:left;box-shadow:2px 0 3px #10182812;border-right:1px solid var(--line)}#htxLiveAssetTable :is(th,td):nth-child(2){text-align:right}#htxLiveAssetTable .actual-pnl,#htxLiveAssetTable .actual-pnl-source{max-width:100%;white-space:normal;overflow-wrap:anywhere}@media(max-width:360px){#htxLiveAssetTable{--asset-fixed:58px;--qty-fixed:100px}}
@@ -23,6 +23,22 @@
 .cp-chart-heading h2{margin:0;font-size:20px}
 #cpChartBody{display:flex;flex-direction:column;flex:1;min-height:0}
 #cpChartBody .cp-candle-svg{flex:1;min-height:180px;max-height:calc(100dvh - 185px);width:100%;height:100%}
+/* Interactive chart: keep the market scale independent of distant cost basis. */
+.cp-chart-options{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 8px}
+.cp-chart-options button{font-size:12px;padding:7px 9px;min-height:32px}
+.cp-chart-options .cp-chart-reset{margin-left:auto}
+.cp-candle-plot{touch-action:pan-y;user-select:none;-webkit-user-select:none;min-width:0;cursor:crosshair}
+.cp-candle-plot .cp-candle-svg{pointer-events:none}
+.cp-chart-readout{font-size:12px;line-height:1.55;color:#52647a;min-height:40px;margin:6px 0;overflow-wrap:anywhere}
+.cp-chart-readout b{color:#152238}
+#cpChartBody .cp-candle-plot{flex:1;min-height:150px;display:flex;align-items:center;justify-content:center}
+#cpChartBody .cp-candle-svg{max-height:calc(100dvh - 260px);min-height:120px}
+@media (orientation:landscape) and (max-height:500px){
+#cpChartBody .cp-candle-plot{min-height:105px}
+#cpChartBody .cp-candle-svg{max-height:calc(100dvh - 190px);min-height:105px}
+#cpChartBody .cp-chart-readout{min-height:20px;margin:2px 0}
+#cpChartBody .cp-chart-tools,#cpChartBody .cp-chart-options,#cpChartBody .cp-chart-legend{margin:2px 0}
+}
 </style></head><body><header><div><h1>CRYPTO<span style="color:#365eea">PILOT</span></h1><div class="right"><button id="rub" onclick="currency('RUB')">₽ RUB</button> <button id="usdt" onclick="currency('USDT')">₮ USDT</button></div></div></header><div id="serverStatus" role="status" hidden style="max-width:1180px;margin:10px auto;padding:10px 16px;background:#fff;border-radius:10px;color:#365eea"><span id="serverMessage"></span> <small id="statePollMessage" role="status"></small> <button id="serverReload" hidden onclick="loadServer()">Загрузить с сервера</button> <button id="serverExport" hidden onclick="exportPending()">Экспорт несохранённых данных</button> <button id="legacyExport" hidden onclick="exportLegacy()">Экспорт старой локальной копии</button></div><div id="marketStatus" role="status" hidden style="max-width:1180px;margin:10px auto;padding:10px 16px;background:#fff;border-radius:10px;color:#365eea"></div><main><nav id="nav"></nav><section id="view"></section></main><dialog id="pnlDialog" class="pnl-dialog" aria-labelledby="pnlTitle" onclick="if(event.target===this){const r=this.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)this.close()}"></dialog><dialog id="cpChartDialog" aria-labelledby="cpChartTitle"><div class="cp-chart-heading"><h2 id="cpChartTitle">График цены</h2><button type="button" onclick="closeCandleChart()" aria-label="Закрыть график">✕</button></div><div id="cpChartBody"></div></dialog><script>
 'use strict';
 const defaultCoins=['BTC','ETH','SOL','GRAM','ZRO','S','ARB','USDT'],colors=['#f7931a','#6875dd','#18b995','#39a9e9','#26384d','#d16eac','#4477b9','#26a17b'];
@@ -45,7 +61,7 @@ function exportPending(){if(pending)fileExport(pending,'cryptopilot-unsaved.json
 function exportLegacy(){try{const raw=localStorage.getItem('cryptopilot-v1');if(raw)fileExport(JSON.parse(raw),'cryptopilot-local-backup.json')}catch{alert('Локальная копия недоступна')}}
 let statePollBusy=false;
 function canRefreshPortfolioView(){
-  return (page==='overview'||page==='asset'||(serverMode&&page==='accounting'))&&!$('pnlDialog').open&&
+  return !candleGesture&&(page==='overview'||page==='asset'||(serverMode&&page==='accounting'))&&!$('pnlDialog').open&&
     !document.activeElement?.matches('select,input,textarea')&&
     !$('view').querySelector('.metric-hint:not([hidden])');
 }
@@ -1046,43 +1062,95 @@ function ensureMarketHistory(a,days){
 function candleChartData(candles,rub){
   return candles.filter(t=>!rub||t.fx!==null).map(t=>{const fx=rub?t.fx:1;return {...t,open:t.open*fx,high:t.high*fx,low:t.low*fx,close:t.close*fx};}).filter(t=>[t.open,t.high,t.low,t.close].every(v=>Number.isFinite(v)&&v>0));
 }
-function candleSvg(data,avg,current,days,full=false){
-  const W=full&&window.innerWidth>window.innerHeight?750:470,H=full?(W===750?350:620):310;
-  const left=10,right=W-100,top=24,bottom=H-35,step=candlePeriods[days];
-  const av=Number.isFinite(avg)&&avg>0?avg:null,now=Number.isFinite(current)&&current>0?current:null;
-  const values=data.flatMap(t=>[t.low,t.high]).concat(av===null?[]:[av],now===null?[]:[now]);
-  let lo=Math.min(...values),hi=Math.max(...values),pad=(hi-lo||hi||1)*0.07;lo=Math.max(0,lo-pad);hi+=pad;
-  const end=data.at(-1).time+step,start=Math.min(data[0].time,end-days*86400);
-  const x=t=>left+(right-left)*(t-start)/(end-start),y=v=>top+(hi-v)/(hi-lo)*(bottom-top);
-  const width=Math.min(14,Math.max(1.5,(right-left)*step/(end-start)*0.7));
-  const price=v=>f(v,v>=100?2:v>=1?4:v>=0.01?5:8);
-  const date=t=>new Date(t*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',...(days===1?{hour:'2-digit',minute:'2-digit'}:{})});
+// UI-only state. No fabricated candles and no changes to financial calculations.
+const candleViews=new Map();
+let candleGesture=null,lastCandleChart=null;
+function candleView(a,days){
+  const key=a+':'+days;
+  if(!candleViews.has(key)){
+    if(candleViews.size>=64)candleViews.delete(candleViews.keys().next().value);
+    candleViews.set(key,{zoom:1,offset:0,showAvg:true,includeAvg:false,selected:null});
+  }
+  return candleViews.get(key);
+}
+function candleClamp(v,lo,hi){return Math.max(lo,Math.min(hi,v))}
+function candleWindow(data,days,state){
+  const step=candlePeriods[days],end=data.at(-1).time+step,start=Math.min(data[0].time,end-days*86400);
+  const total=end-start,minSpan=Math.min(total,step*4);
+  const span=candleClamp(total/candleClamp(state.zoom,1,100),minSpan,total);
+  const offset=candleClamp(state.offset,0,total-span);
+  const to=end-offset,from=to-span;
+  return {start,end,total,minSpan,span,offset,from,to,step,rows:data.filter(t=>t.time+step/2>=from&&t.time+step/2<=to)};
+}
+function candleZoom(state,w,factor,anchor){
+  const span=candleClamp(w.span/factor,w.minSpan,w.total);
+  state.zoom=w.total/span;
+  state.offset=candleClamp(w.end-(w.from+w.span*anchor+span*(1-anchor)),0,w.total-span);
+}
+function candlePan(state,w,delta){state.offset=candleClamp(w.offset+delta,0,w.total-w.span)}
+function candleScale(rows,avg,current,includeAvg,showAvg){
+  const values=rows.flatMap(t=>[t.low,t.high]);
+  if(!values.length)return null;
+  if(includeAvg&&showAvg&&Number.isFinite(avg)&&avg>0)values.push(avg);
+  if(includeAvg&&Number.isFinite(current)&&current>0)values.push(current);
+  let lo=Math.min(...values),hi=Math.max(...values);
+  const pad=(hi-lo||hi*.04||1)*.09;
+  return {lo:Math.max(0,lo-pad),hi:hi+pad};
+}
+function candlePrice(v){return f(v,v>=100?2:v>=1?4:v>=0.01?5:8)}
+function candleDate(t,days,detail=false){return new Date(t*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',...(detail||days===1?{hour:'2-digit',minute:'2-digit'}:{})})}
+function candleSvg(data,avg,current,days,full=false,state={zoom:1,offset:0,showAvg:true,includeAvg:false,selected:null}){
+  const W=full&&window.innerWidth>window.innerHeight?750:470,H=full?(W===750?300:620):340;
+  const left=10,right=W-100,top=24,bottom=H-35;
+  const w=candleWindow(data,days,state);
+  const scale=candleScale(w.rows,avg,current,state.includeAvg,state.showAvg);
+  if(!scale)return '<svg class="cp-candle-svg" viewBox="0 0 '+W+' '+H+'" data-left="'+left+'" data-right="'+right+'" role="img" aria-label="Нет свечей"><text x="12" y="40" font-size="12" fill="#68788b">Нет свечей в этом участке истории</text></svg>';
+  const {lo,hi}=scale,x=t=>left+(right-left)*(t-w.from)/w.span,y=v=>top+(hi-v)/(hi-lo)*(bottom-top);
+  const width=Math.min(28,Math.max(1.5,(right-left)*w.step/w.span*0.68));
+  const price=candlePrice,date=t=>candleDate(t,days);
   const grid=Array.from({length:5},(_,i)=>{const v=hi-i*(hi-lo)/4,yy=y(v);return '<line x1="'+left+'" x2="'+right+'" y1="'+yy+'" y2="'+yy+'" stroke="#e4ebf4"/><text x="'+(right+5)+'" y="'+(yy+4)+'" font-size="10" fill="#68788b">'+esc(price(v))+'</text>';}).join('');
-  const dates=Array.from({length:4},(_,i)=>{const t=start+(end-start)*i/3,xx=x(t);return '<line x1="'+xx+'" x2="'+xx+'" y1="'+top+'" y2="'+bottom+'" stroke="#edf1f7"/><text x="'+xx+'" y="'+(H-12)+'" text-anchor="'+(i===0?'start':i===3?'end':'middle')+'" font-size="10" fill="#68788b">'+esc(date(t))+'</text>';}).join('');
-  const bars=data.map(t=>{const xx=x(t.time+step/2),color=t.close>=t.open?'#009b70':'#dc304f',yy=Math.min(y(t.open),y(t.close)),height=Math.max(1,y(Math.min(t.open,t.close))-yy);return '<g class="cp-candle"><title>'+esc(date(t.time)+' · O '+price(t.open)+' · H '+price(t.high)+' · L '+price(t.low)+' · C '+price(t.close))+'</title><line x1="'+xx+'" x2="'+xx+'" y1="'+y(t.high)+'" y2="'+y(t.low)+'" stroke="'+color+'" stroke-width="1.3"/><rect x="'+(xx-width/2)+'" y="'+yy+'" width="'+width+'" height="'+height+'" fill="'+color+'"/></g>';}).join('');
-  const level=(v,color,label)=>v===null?'':'<g class="cp-level"><title>'+esc(label+': '+price(v))+'</title><line x1="'+left+'" x2="'+right+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="'+color+'" stroke-width="1.7" stroke-dasharray="6 4"/><rect x="'+(right+2)+'" y="'+(y(v)-7)+'" width="96" height="14" rx="3" fill="'+color+'"/><text x="'+(right+6)+'" y="'+(y(v)+4)+'" fill="white" font-size="10">'+esc(price(v))+'</text></g>';
-  return '<svg class="cp-candle-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Реальные свечи HTX, средняя покупка и текущая цена">'+grid+dates+bars+level(av,'#d58a13','Средняя покупка')+level(now,'#365eea','Текущая цена')+'</svg>';
+  const dates=Array.from({length:4},(_,i)=>{const t=w.from+w.span*i/3,xx=x(t);return '<line x1="'+xx+'" x2="'+xx+'" y1="'+top+'" y2="'+bottom+'" stroke="#edf1f7"/><text x="'+xx+'" y="'+(H-12)+'" text-anchor="'+(i===0?'start':i===3?'end':'middle')+'" font-size="10" fill="#68788b">'+esc(date(t))+'</text>';}).join('');
+  const bars=w.rows.map(t=>{const xx=x(t.time+w.step/2),color=t.close>=t.open?'#009b70':'#dc304f',yy=Math.min(y(t.open),y(t.close)),height=Math.max(1,y(Math.min(t.open,t.close))-yy);return '<g class="cp-candle"><title>'+esc(date(t.time)+' · O '+price(t.open)+' · H '+price(t.high)+' · L '+price(t.low)+' · C '+price(t.close))+'</title><line x1="'+xx+'" x2="'+xx+'" y1="'+y(t.high)+'" y2="'+y(t.low)+'" stroke="'+color+'" stroke-width="1.3"/><rect x="'+Math.max(left,xx-width/2)+'" y="'+yy+'" width="'+Math.max(0,Math.min(right,xx+width/2)-Math.max(left,xx-width/2))+'" height="'+height+'" fill="'+color+'"/></g>';}).join('');
+  const level=(v,color,label)=>{
+    if(!Number.isFinite(v)||v<=0)return '';
+    const outside=v>hi||v<lo,yy=outside?(v>hi?top:bottom):y(v);
+    const val=(outside?(v>hi?'↑ ':'↓ '):'')+price(v);
+    return '<g class="cp-level"><title>'+esc(label+': '+price(v)+(outside?' · вне шкалы':''))+'</title>'+(outside?'':'<line x1="'+left+'" x2="'+right+'" y1="'+yy+'" y2="'+yy+'" stroke="'+color+'" stroke-width="1.7" stroke-dasharray="6 4"/>')+'<rect x="'+(right+2)+'" y="'+(yy-7)+'" width="96" height="14" rx="3" fill="'+color+'"/><text x="'+(right+6)+'" y="'+(yy+4)+'" fill="white" font-size="10">'+esc(val)+'</text></g>';
+  };
+  const pick=w.rows.find(t=>t.time===state.selected);
+  const cursor=pick?'<line x1="'+x(pick.time+w.step/2)+'" x2="'+x(pick.time+w.step/2)+'" y1="'+top+'" y2="'+bottom+'" stroke="#71839a" stroke-dasharray="3 3"/><circle cx="'+x(pick.time+w.step/2)+'" cy="'+y(pick.close)+'" r="3" fill="#365eea"/>':'';
+  return '<svg class="cp-candle-svg" viewBox="0 0 '+W+' '+H+'" data-left="'+left+'" data-right="'+right+'" role="img" aria-label="Реальные свечи HTX, горизонтальные уровни цены">'+grid+dates+bars+cursor+(state.showAvg?level(avg,'#d58a13','Средняя покупка'):'')+level(current,'#365eea','Текущая цена')+'</svg>';
+}
+function candleReadout(data,days,state){
+  const t=data.find(t=>t.time===state.selected);
+  if(!t)return 'Нажмите на свечу для просмотра OHLC.';
+  return '<b>'+esc(candleDate(t.time,days,true))+'</b> · Откр. '+esc(candlePrice(t.open))+' · Макс. '+esc(candlePrice(t.high))+' · Мин. '+esc(candlePrice(t.low))+' · Закр. '+esc(candlePrice(t.close));
+}
+function candleModel(a,avg){
+  const days=historyDays(),rub=s.currency==='RUB',entry=ensureMarketHistory(a,days);
+  const data=candleChartData(entry.candles??[],rub),rate=rub?currentFx():1,q=quote(a);
+  const current=Number.isFinite(q)&&q>0&&Number.isFinite(rate)&&rate>0?q*rate:null;
+  return {a,avg,days,rub,entry,data,current,state:candleView(a,days)};
 }
 function candleChartBody(a,avg,full=false){
   const days=historyDays(),rub=s.currency==='RUB';
   const buttons='<div class="cp-chart-tools">'+[1,7,30].map(n=>'<button type="button" class="'+(days===n?'active':'')+'" onclick="setCandlePeriod('+n+')" >'+(n===1?'24 ч.':n+' д.')+'</button>').join('')+(full?'':'<button type="button" class="cp-chart-expand" aria-label="На весь экран" title="На весь экран" onclick="openCandleChart()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/></svg></button>')+'</div>';
   if(a==='USDT')return buttons+'<p class="muted">USDT — базовая валюта. Отдельный график курса пока не подключён.</p>';
-  const entry=ensureMarketHistory(a,days),data=candleChartData(entry.candles??[],rub);
-  const rate=rub?currentFx():1,q=quote(a),current=Number.isFinite(q)&&Number.isFinite(rate)?q*rate:null;
+  const {entry,data,current,state}=candleModel(a,avg);
+  const options='<div class="cp-chart-options"><button type="button" class="'+(!state.includeAvg?'active':'')+'" aria-pressed="'+!state.includeAvg+'" onclick="candleAction(\'auto\')">Авто</button><button type="button" class="'+(state.includeAvg?'active':'')+'" aria-pressed="'+state.includeAvg+'" onclick="candleAction(\'all\')">Вся шкала</button><button type="button" aria-pressed="'+state.showAvg+'" onclick="candleAction(\'average\')">'+(state.showAvg?'Средняя ✓':'Средняя —')+'</button><button type="button" onclick="candleAction(\'in\')" aria-label="Приблизить">＋</button><button type="button" onclick="candleAction(\'out\')" aria-label="Отдалить">−</button><button type="button" class="cp-chart-reset" onclick="candleAction(\'reset\')">Сброс</button></div>';
   const status=entry.error?'Обновление недоступно · ':entry.loading?'Обновление… · ':'';
-  const legend='<div class="cp-chart-legend"><span><i style="border-color:#d58a13"></i>Средняя: '+esc(Number.isFinite(avg)&&avg>0?money(avg):'—')+'</span><span><i style="border-color:#365eea"></i>Цена: '+esc(Number.isFinite(current)?money(current):'—')+'</span></div>';
+  const legend='<div class="cp-chart-legend">'+(state.showAvg?'<span><i style="border-color:#d58a13"></i>Средняя: '+esc(Number.isFinite(avg)&&avg>0?money(avg):'—')+'</span>':'')+'<span><i style="border-color:#365eea"></i>Цена: '+esc(Number.isFinite(current)?money(current):'—')+'</span></div>';
   const detail='<p class="cp-chart-info">'+status+'HTX · '+({1:'15 мин.',7:'4 ч.',30:'1 день'}[days])+(rub?' · RUB: курс ЦБ на дату открытия свечи':'')+(entry.observed?' · '+esc(new Date(entry.observed*1000).toLocaleTimeString('ru-RU')):'')+'</p>';
-  return buttons+(data.length?candleSvg(data,avg,current,days,full):'<p class="muted">'+(entry.loading?'Загрузка свечей…':entry.error?'Свечи HTX недоступны.':rub?'Нет исторического курса для отображения в RUB.':'Нет свечей за выбранный период.')+'</p>')+legend+detail;
+  return buttons+(data.length?options+'<div class="cp-candle-plot" data-full="'+(full?'1':'0')+'">'+candleSvg(data,avg,current,days,full,state)+'</div><div class="cp-chart-readout">'+candleReadout(data,days,state)+'</div>':'<p class="muted">'+(entry.loading?'Загрузка свечей…':entry.error?'Свечи HTX недоступны.':rub?'Нет исторического курса для отображения в RUB.':'Нет свечей за выбранный период.')+'</p>')+legend+detail;
 }
-let lastCandleChart=null;
 function chart(a,avg){
   if(!serverMode)return localChart(a,avg);
   lastCandleChart={a,avg};
-  if($('cpChartDialog').open)syncCandleDialog();
+  if($('cpChartDialog').open&&!candleGesture)syncCandleDialog();
   return candleChartBody(a,avg);
 }
 function syncCandleDialog(){
-  if(!lastCandleChart||!$('cpChartDialog').open)return;
+  if(!lastCandleChart||!$('cpChartDialog').open||candleGesture)return;
   const {a,avg}=lastCandleChart;
   $('cpChartTitle').textContent=a+' / '+s.currency;
   $('cpChartBody').innerHTML=candleChartBody(a,avg,true);
@@ -1095,7 +1163,91 @@ function openCandleChart(){
 }
 function closeCandleChart(){if($('cpChartDialog').open)$('cpChartDialog').close()}
 function setCandlePeriod(n){if(![1,7,30].includes(n))return;period=n;renderPreservingScroll();}
-window.addEventListener('resize',()=>{if($('cpChartDialog').open)syncCandleDialog()});
+function candleAction(action){
+  if(!lastCandleChart||page!=='asset'||candleGesture)return;
+  const m=candleModel(lastCandleChart.a,lastCandleChart.avg),v=m.state;
+  if(action==='auto')v.includeAvg=false;
+  if(action==='all'){v.includeAvg=true;v.showAvg=true;}
+  if(action==='average')v.showAvg=!v.showAvg;
+  if(action==='reset'){v.zoom=1;v.offset=0;v.selected=null;v.includeAvg=false;v.showAvg=true;}
+  if(m.data.length&&(action==='in'||action==='out'))candleZoom(v,candleWindow(m.data,m.days,v),action==='in'?1.5:1/1.5,v.offset===0?1:.5);
+  renderPreservingScroll();
+}
+function candlePointerFraction(plot,clientX,clientY){
+  const svg=plot.querySelector('svg'),matrix=svg?.getScreenCTM();
+  if(!matrix)return .5;
+  const p=new DOMPoint(clientX,clientY).matrixTransform(matrix.inverse());
+  const l=Number(svg.dataset.left),r=Number(svg.dataset.right);
+  return candleClamp((p.x-l)/(r-l),0,1);
+}
+function candleRedrawGesture(g){
+  if(!g.plot.isConnected)return;
+  const m=g.model;
+  g.plot.innerHTML=candleSvg(m.data,m.avg,m.current,m.days,g.plot.dataset.full==='1',m.state);
+  if(g.plot.nextElementSibling?.classList.contains('cp-chart-readout'))g.plot.nextElementSibling.innerHTML=candleReadout(m.data,m.days,m.state);
+}
+function candleGestureBase(g){
+  const points=[...g.points.values()];
+  g.base=candleWindow(g.model.data,g.model.days,g.model.state);
+  g.baseX=points.reduce((n,p)=>n+p.x,0)/points.length;
+  g.baseY=points.reduce((n,p)=>n+p.y,0)/points.length;
+  g.anchor=candlePointerFraction(g.plot,g.baseX,g.baseY);
+  g.distance=points.length===2?Math.max(8,Math.hypot(points[0].x-points[1].x,points[0].y-points[1].y)):0;
+  g.pixelWidth=Math.max(1,g.plot.querySelector('svg').getBoundingClientRect().width*(Number(g.plot.querySelector('svg').dataset.right)-Number(g.plot.querySelector('svg').dataset.left))/g.plot.querySelector('svg').viewBox.baseVal.width);
+}
+document.addEventListener('pointerdown',e=>{
+  const plot=e.target.closest?.('.cp-candle-plot');
+  if(!plot||!lastCandleChart||page!=='asset'||(e.pointerType==='mouse'&&e.button!==0))return;
+  if(candleGesture&&candleGesture.plot!==plot)return;
+  if(!candleGesture){
+    const model=candleModel(lastCandleChart.a,lastCandleChart.avg);
+    if(!model.data.length)return;
+    candleGesture={plot,model,points:new Map(),moved:false};
+  }
+  const g=candleGesture;
+  if(g.points.size>=2)return;
+  g.points.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  try{plot.setPointerCapture(e.pointerId)}catch{}
+  if(g.points.size===2)g.moved=true;
+  candleGestureBase(g);
+});
+document.addEventListener('pointermove',e=>{
+  const g=candleGesture;
+  if(!g||!g.points.has(e.pointerId))return;
+  if(!g.plot.isConnected){candleGesture=null;return;}
+  g.points.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  const p=[...g.points.values()],v=g.model.state;
+  const x=p.reduce((n,t)=>n+t.x,0)/p.length,y=p.reduce((n,t)=>n+t.y,0)/p.length;
+  if(p.length===2){
+    g.moved=true;
+    candleZoom(v,g.base,Math.max(8,Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y))/g.distance,g.anchor);
+    const w=candleWindow(g.model.data,g.model.days,v);
+    candlePan(v,w,(x-g.baseX)/g.pixelWidth*w.span);
+  }else{
+    if(!g.moved&&Math.hypot(x-g.baseX,y-g.baseY)<6)return;
+    g.moved=true;
+    candlePan(v,g.base,(x-g.baseX)/g.pixelWidth*g.base.span);
+  }
+  candleRedrawGesture(g);
+});
+function candleEndPointer(e){
+  const g=candleGesture;
+  if(!g||!g.points.has(e.pointerId))return;
+  if(e.type==='pointerup'&&!g.moved&&g.points.size===1&&g.plot.isConnected){
+    const w=candleWindow(g.model.data,g.model.days,g.model.state),target=w.from+candlePointerFraction(g.plot,e.clientX,e.clientY)*w.span;
+    const t=w.rows.reduce((best,row)=>!best||Math.abs(row.time+w.step/2-target)<Math.abs(best.time+w.step/2-target)?row:best,null);
+    g.model.state.selected=t?t.time:null;
+  }
+  g.points.delete(e.pointerId);
+  if(g.points.size&&g.plot.isConnected){candleGestureBase(g);return;}
+  candleGesture=null;
+  refreshMarketView();
+}
+document.addEventListener('pointerup',candleEndPointer);
+document.addEventListener('pointercancel',candleEndPointer);
+document.addEventListener('lostpointercapture',candleEndPointer);
+$('cpChartDialog').addEventListener('close',()=>{candleGesture=null;if(page==='asset')renderPreservingScroll()});
+window.addEventListener('resize',()=>{if($('cpChartDialog').open&&!candleGesture)syncCandleDialog()});
 function localChart(a,avg){let data=s.history.filter(t=>t.asset===a&&(s.currency==='USDT'||valid(t.fx))).sort((a,b)=>a.date.localeCompare(b.date));let now=Date.now();if(period)data=data.filter(t=>Date.parse(t.date)>=now-period*86400000);let vals=data.map(t=>t.price*(s.currency==='RUB'?t.fx:1));let current=valuation(a,{q:1,u:0,r:0,realU:0,realR:0}).unit;if(current!==null){data.push({date:new Date().toISOString().slice(0,10)});vals.push(current)}let buttons=[1,7,30,90,0].map(n=>`<button class="${period===n?'active':''}" onclick="period=${n};render()">${n===0?'Все':n===1?'24 ч.':n+' д.'}</button>`).join(' ');let nums=vals.concat(avg===null?[]:[avg]);if(!nums.length)return buttons+'<p class="muted">Нет данных графика. Добавьте котировки в разделе «Данные».</p>';let lo=Math.min(...nums),hi=Math.max(...nums);let pad=(hi-lo||hi||1)*.1;lo-=pad;hi+=pad;let y=v=>20+(hi-v)/(hi-lo)*180;let px=i=>12+i*350/Math.max(1,vals.length-1);let path=vals.map((v,i)=>`${i?'L':'M'}${px(i)} ${y(v)}`).join(' ');return buttons+`<svg viewBox="0 0 470 240" role="img" aria-label="График цены и средней покупки">${[0,1,2,3,4].map(i=>{let v=hi-i*(hi-lo)/4;return `<line x1="12" x2="362" y1="${y(v)}" y2="${y(v)}" stroke="#e4ebf4"/><text x="367" y="${y(v)+4}" font-size="10" fill="#68788b">${f(v,0)}</text>`}).join('')}<path d="${path}" fill="none" stroke="#365eea" stroke-width="2.5"/>${vals.map((v,i)=>`<circle cx="${px(i)}" cy="${y(v)}" r="3" fill="#365eea"/>`).join('')}${avg===null?'':`<line x1="12" x2="362" y1="${y(avg)}" y2="${y(avg)}" stroke="#e29a23" stroke-width="2" stroke-dasharray="7 4"/><text x="15" y="${Math.max(11,y(avg)-6)}" font-size="11" fill="#a96910">Средняя: ${f(avg)}</text>`}<text x="12" y="229" font-size="10" fill="#68788b">${esc(data[0]?.date??'')}</text><text x="362" y="229" text-anchor="end" font-size="10" fill="#68788b">${esc(data.at(-1)?.date??'')}</text></svg><small>Синяя — введённые цены; оранжевая — текущая средняя себестоимость. Не является автоматическим рыночным графиком.</small>`}
 function txLabels(){let p=$('type').value==='p2p';$('asset').disabled=p;$('assetSearch').disabled=p;document.querySelector('label[for=qty]').textContent=p?'Получено USDT до комиссии':'Количество актива';document.querySelector('label[for=amount]').textContent=p?'Заплачено RUB без комиссии':'Сумма сделки без комиссии, USDT';if(p)$('feeCoin').value='USDT'}function addTx(e){e.preventDefault();let type=$('type').value,asset=type==='p2p'?'USDT':$('asset').value,feeCoin=$('feeCoin').value==='ASSET'?asset:$('feeCoin').value,qty=+$('qty').value,amount=+$('amount').value,fee=+$('fee').value||0,id=$('txid').value.trim()||crypto.randomUUID(),exchange=$('exchange').value;if(s.tx.some(t=>t.id===id)){alert('Такой ID уже есть');return}if(!isAsset(asset)||type!=='p2p'&&asset==='USDT'||qty<=0||amount<=0||fee<0||type!=='p2p'&&feeCoin==='RUB'&&fee>0||type==='p2p'&&feeCoin==='USDT'&&fee>=qty||type==='buy'&&feeCoin===asset&&fee>=qty||type==='sell'&&feeCoin==='USDT'&&fee>amount){alert('Проверьте сумму, количество и комиссию');return}let t={id,type,exchange,asset,qty,amount,fee,feeCoin,date:$('date').value,fx:$('txfx').value?+$('txfx').value:null,note:$('note').value};if(type==='sell'&&qty+(feeCoin===asset?fee:0)>(ledger().accounts[exchange]?.[asset]?.q||0)+1e-12){alert('Недостаточно актива');return}s.tx.push(t);save();render()}function removeTx(id){if(confirm('Удалить операцию?')){s.tx=s.tx.filter(t=>t.id!==decodeURIComponent(id));save();render()}}function targets(e){e.preventDefault();let t=Object.fromEntries(portfolioCoins().map(a=>[a,+$('target'+a).value]));if(Math.abs(Object.values(t).reduce((a,b)=>a+b,0)-100)>1e-6){alert('Сумма долей должна быть 100%');return}s.targets=t;save();render()}function readN(id){return $(id).value===''?null:+$(id).value}function quotes(e){e.preventDefault();if(serverMode)return;s.fx=readN('fx');s.fx24=readN('fx24');if(!serverMode)for(let a of portfolioCoins().filter(a=>a!=='USDT'))s.quotes[a]={now:readN('now'+a),prev:readN('prev'+a)};save();render()}function point(e){e.preventDefault();let t={asset:$('pa').value,date:$('pd').value,price:readN('pp'),fx:readN('pf')};s.history=s.history.filter(x=>!(x.asset===t.asset&&x.date===t.date));s.history.push(t);save();render()}function download(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(s,null,2)],{type:'application/json'}));a.download='cryptopilot-backup.json';a.click();URL.revokeObjectURL(a.href)}async function restore(e){try{let v=JSON.parse(await e.target.files[0].text());if(!Array.isArray(v.tx)||!v.targets||!v.quotes||!Array.isArray(v.history)||!['RUB','USDT'].includes(v.currency))throw Error();if(serverMode&&(!ready||busy))return;if(v.importMode==='merge'){let added=0;for(const t of v.tx){if(!s.tx.some(x=>x.id===t.id||(x.exchange===t.exchange&&x.type===t.type&&x.asset===t.asset&&x.date===t.date&&Number(x.qty)===Number(t.qty)&&Number(x.amount)===Number(t.amount)))){s.tx.push(t);added++}}if(await save()){render();alert('Добавлено операций: '+added)}return}if(!confirm('Заменить данные портфеля?'))return;s=payload(v);if(await save())render()}catch{alert('Неверный файл резервной копии')}}async function importFromLink(){if(serverMode&&(!ready||busy))return;const raw=new URLSearchParams(location.hash.slice(1)).get('import');if(!raw)return;try{if(raw.length>20000)throw Error('Размер ссылки');const parsed=JSON.parse(raw),items=Array.isArray(parsed)?parsed:[parsed];if(!items.length||items.length>50)throw Error('Количество');const next={...s,tx:[...s.tx]};let added=0;for(const t of items){if(!t||t.type!=='buy'||!isAsset(t.asset)||t.asset==='USDT'||!['HTX','Bybit','Другая'].includes(t.exchange)||typeof t.id!=='string'||!/^[-a-zA-Z0-9_]{1,100}$/.test(t.id)||typeof t.date!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(t.date)||!Number.isFinite(Date.parse(t.date))||!Number.isFinite(t.qty)||t.qty<=0||!Number.isFinite(t.amount)||t.amount<=0||!Number.isFinite(t.fee)||t.fee<0||![t.asset,'USDT'].includes(t.feeCoin)||(t.feeCoin===t.asset&&t.fee>=t.qty)||(t.fx!=null&&(!Number.isFinite(t.fx)||t.fx<=0)))throw Error('Данные сделки');const norm=x=>String(x).replace(/^(bybit|htx)-/i,'');if(next.tx.some(x=>x.exchange===t.exchange&&(norm(x.id)===norm(t.id)||(x.type===t.type&&x.asset===t.asset&&String(x.date).slice(0,16)===t.date.slice(0,16)&&Number(x.qty)===t.qty&&Number(x.amount)===t.amount))))continue;next.tx.push({id:t.id,type:t.type,exchange:t.exchange,asset:t.asset,date:t.date,qty:t.qty,amount:t.amount,fee:t.fee,feeCoin:t.feeCoin,fx:t.fx??null,note:'Импорт из персональной ссылки'+(t.exchange==='HTX'?' (год предварительный)':'')});added++}if(added&&!confirm('Добавить покупок: '+added+'?\n'+next.tx.slice(-added).map(t=>t.exchange+' '+t.asset+' · '+t.date+' · '+t.amount+' USDT').join('\n')))return;if(added){s=next;if(!await save())return}history.replaceState(null,'',location.pathname+location.search);page='tx';render();alert(added?'Сохранено покупок: '+added:'Все эти покупки уже есть в портфеле.')}catch(e){alert('Не удалось сохранить покупки: '+e.message)}}
 // Release contract: increment the cryptopilot-release meta value on every
