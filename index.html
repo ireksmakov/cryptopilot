@@ -595,9 +595,12 @@ function htxActualRebalanceParts(){
   const notice='<p class="notice">Расчётное сравнение с сохранёнными целями, не торговые поручения. Все спотовые остатки HTX, включая замороженные; другие биржи и архив не прибавляются. Не заданная доля принимается за 0% только в этом сценарии. Не учитываются будущие комиссии, минимальные размеры ордеров и ликвидность. В RUB — оценка по курсу ЦБ РФ.</p>';
   const refresh='<button onclick="refreshHtxBalance();refreshMarket()">Обновить баланс и цены</button>';
   if(!htxBalanceFresh())return {comparison:card(title,'<p class="muted">Свежий баланс недоступен. Расчёт приостановлен.</p>'+refresh+notice),distribution:''};
-  const model=htxRebalanceModel(htxBalance.rows,s.targets,quote,s.currency==='RUB'?currentFx():1);
+  const factor=s.currency==='RUB'?currentFx():1;
+  const model=htxRebalanceModel(htxBalance.rows,s.targets,quote,factor);
   if(model.error)return {comparison:card(title,'<p class="notice">'+esc(model.error)+'</p>'+refresh+notice),distribution:''};
-  const rows=model.rows.map(x=>[
+  // Display only: retain all rows in the model, totals, shares and planning.
+  const visible=model.rows.filter(x=>x.value>=factor);
+  const rows=visible.map(x=>[
     coin(x.a),htxLiveNumber(x.value,'value'),htxLiveNumber(x.share,'share'),
     esc(f(x.target,6))+'%'+(!x.assigned?' <small>(не задана)</small>':''),
     htxLiveNumber(x.targetValue,'value'),
@@ -613,7 +616,7 @@ function htxActualRebalanceParts(){
     legend+='<div><span style="color:'+c+'">● '+esc(x.a)+'</span><b>'+htxLiveNumber(x.share,'share')+'</b></div><div class="bar"><i style="width:'+Math.min(100,x.share)+'%;background:'+c+'"></i></div>';
   });
   const donut='<div class="row"><div class="donut" style="background:conic-gradient('+parts.join(',')+')"><span>'+held.length+' активов</span></div><div class="legend">'+legend+'</div></div>';
-  return {comparison:card(title,'<small>Рыночная стоимость HTX</small><div class="big">'+money(model.total)+'</div><p><small>Снимок баланса: '+esc(new Date(htxBalance.observed).toLocaleString('ru-RU'))+' · цели из сохранённых настроек, не из несохранённой формы.</small></p>'+refresh+'<div class="balance-table">'+table(['Актив','Стоимость','Факт','Цель','Целевая стоимость','Отклонение от цели','Доступно, монет','Цена цели'],rows)+'</div>'+notice),distribution:card('Распределение фактических активов HTX',donut)};
+  return {comparison:card(title,'<small>Рыночная стоимость HTX</small><div class="big">'+money(model.total)+'</div><p><small>Снимок баланса: '+esc(new Date(htxBalance.observed).toLocaleString('ru-RU'))+' · цели из сохранённых настроек, не из несохранённой формы.</small></p>'+refresh+'<div class="balance-table">'+(rows.length?table(['Актив','Стоимость','Факт','Цель','Целевая стоимость','Отклонение от цели','Доступно, монет','Цена цели'],rows):'<p class="muted">Нет активов стоимостью от 1 USDT.</p>')+'</div>'+(visible.length<model.rows.length?'<p class="muted">Позиции дешевле 1 USDT скрыты в таблице, но учтены в расчётах.</p>':'')+notice),distribution:card('Распределение фактических активов HTX',donut)};
 }
 function htxActualRebalance(){
   const p=htxActualRebalanceParts();
