@@ -90,7 +90,6 @@ def self_test():
     import copy
     import tempfile
     from fastapi import FastAPI, HTTPException
-    import httpx
     row = {"order_id":"private-test-a","asset":"USDT","payment_currency":"RUB",
            "source_time":"2024-01-02T03:04:05","purchase_date":"2024-01-02",
            "paid_rub":"100","quantity_usdt":"1","order_price_rub":"100",
@@ -136,21 +135,43 @@ def self_test():
         path.write_text(json.dumps(data))
         app=FastAPI()
         app.include_router(make_router(state_api.authorize,path))
+        async def request(method="GET", supplied=None):
+            url="/p2p/purchases"
+            headers=[(b"host",b"isolated.test")]
+            if supplied is not None:
+                headers.append((b"x-cryptopilot-proxy",supplied.encode()))
+            scope={"type":"http","asgi":{"version":"3.0","spec_version":"2.3"},
+                   "http_version":"1.1","method":method,"scheme":"https",
+                   "path":url,"raw_path":url.encode(),"query_string":b"",
+                   "root_path":"","headers":headers,"client":("127.0.0.1",12345),
+                   "server":("isolated.test",443)}
+            sent=False
+            output=[]
+            async def receive():
+                nonlocal sent
+                if not sent:
+                    sent=True
+                    return {"type":"http.request","body":b"","more_body":False}
+                return {"type":"http.disconnect"}
+            async def send(message):
+                output.append(message)
+            await app(scope,receive,send)
+            starts=[m for m in output if m["type"]=="http.response.start"]
+            assert len(starts)==1
+            raw=b"".join(m.get("body",b"") for m in output if m["type"]=="http.response.body")
+            return starts[0]["status"],dict(starts[0]["headers"]),json.loads(raw)
         async def checks():
-            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
-                                         base_url="http://test") as client:
-                url="/p2p/purchases"
-                auth={"x-cryptopilot-proxy":token}
-                assert (await client.get(url)).status_code==403
-                assert (await client.get(url,headers={"x-cryptopilot-proxy":"wrong"})).status_code==403
-                response=await client.get(url,headers=auth)
-                assert response.status_code==200 and response.headers["cache-control"]=="no-store"
-                assert response.json()==clean
-                assert (await client.post(url,headers=auth)).status_code==405
-                path.write_text("{}")
-                assert (await client.get(url,headers=auth)).status_code==503
-                path.unlink()
-                assert (await client.get(url,headers=auth)).status_code==503
+            assert (await request())[0]==403
+            assert (await request(supplied="wrong"))[0]==403
+            status,headers,body=await request(supplied=token)
+            assert status==200 and headers[b"cache-control"]==b"no-store"
+            assert body==clean
+            assert (await request(method="POST",supplied=token))[0]==405
+            path.write_text("{}")
+            status,headers,_=await request(supplied=token)
+            assert status==503 and headers[b"cache-control"]==b"no-store"
+            path.unlink()
+            assert (await request(supplied=token))[0]==503
         asyncio.run(checks())
     print("P2P API SELF-TEST: VALIDATION / AUTH / READ ONLY / FAILURE HANDLING OK")
 
@@ -175,6 +196,10 @@ if __name__=="__main__":
             print("P2P SNAPSHOT VALIDATION: OK")
         else:
             p.error("Choose one test")
+    except ModuleNotFoundError as exc:
+        name = exc.name or "unknown"
+        print("STOP: MISSING MODULE:", name if re.fullmatch(r"[a-zA-Z0-9_.]{1,120}",name) else "unknown")
+        raise SystemExit(1) from None
     except Exception as exc:
         print("STOP:",type(exc).__name__)
         raise SystemExit(1) from None
