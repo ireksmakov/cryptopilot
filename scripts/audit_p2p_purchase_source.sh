@@ -6,14 +6,18 @@ runuser -u postgres -- psql -X -w -d cryptopilot_db -v ON_ERROR_STOP=1 -P pager=
 BEGIN READ ONLY;
 SET LOCAL statement_timeout = '15s';
 SELECT '===== HTX ARCHIVE P2P CATEGORIES =====';
-SELECT upper(coalesce(record->>'side','?')) || '|' ||
-       upper(coalesce(record->>'asset','?')) || '|' ||
-       upper(coalesce(record->>'payment_currency','?')) || '|' ||
-       coalesce(record->>'status','?') || '|COUNT=' || count(*)
-FROM cryptopilot_archive.htx_records
-WHERE category='completed_p2p'
-GROUP BY 1
-ORDER BY 1;
+WITH categories AS (
+ SELECT upper(coalesce(record->>'side','?')) || '|' ||
+        upper(coalesce(record->>'asset','?')) || '|' ||
+        upper(coalesce(record->>'payment_currency','?')) || '|' ||
+        coalesce(record->>'status','?') AS label
+ FROM cryptopilot_archive.htx_records
+ WHERE category='completed_p2p'
+)
+SELECT label || '|COUNT=' || count(*)
+FROM categories
+GROUP BY label
+ORDER BY label;
 SELECT '===== COMPLETED USDT/RUB BUY SOURCE =====';
 WITH p AS (
  SELECT record FROM cryptopilot_archive.htx_records
