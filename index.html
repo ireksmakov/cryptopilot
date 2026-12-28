@@ -608,26 +608,18 @@ function htxActualRebalanceParts(){
     compactBalance(x.available),
     x.priced?'—': '<small>Нет актуальной цены</small>'
   ]);
-  let stop=0,parts=[],legend='';
-  const held=model.rows.filter(x=>x.value>0);
-  held.forEach((x,i)=>{
-    const end=i===held.length-1?100:Math.min(100,stop+x.share),c=colors[i%colors.length];
-    parts.push(c+' '+stop+'% '+end+'%');stop=end;
-    legend+='<div><span style="color:'+c+'">● '+esc(x.a)+'</span><b>'+htxLiveNumber(x.share,'share')+'</b></div><div class="bar"><i style="width:'+Math.min(100,x.share)+'%;background:'+c+'"></i></div>';
-  });
-  const donut='<div class="row"><div class="donut" style="background:conic-gradient('+parts.join(',')+')"><span>'+held.length+' активов</span></div><div class="legend">'+legend+'</div></div>';
-  return {comparison:card(title,'<small>Рыночная стоимость HTX</small><div class="big">'+money(model.total)+'</div><p><small>Снимок баланса: '+esc(new Date(htxBalance.observed).toLocaleString('ru-RU'))+' · цели из сохранённых настроек, не из несохранённой формы.</small></p>'+refresh+'<div class="balance-table">'+(rows.length?table(['Актив','Стоимость','Факт','Цель','Целевая стоимость','Отклонение от цели','Доступно, монет','Цена цели'],rows):'<p class="muted">Нет активов стоимостью от 1 USDT.</p>')+'</div>'+(visible.length<model.rows.length?'<p class="muted">Позиции дешевле 1 USDT скрыты в таблице, но учтены в расчётах.</p>':'')+notice),distribution:card('Распределение фактических активов HTX',donut)};
+  return {comparison:card(title,'<small>Рыночная стоимость HTX</small><div class="big">'+money(model.total)+'</div><p><small>Снимок баланса: '+esc(new Date(htxBalance.observed).toLocaleString('ru-RU'))+' · цели из сохранённых настроек, не из несохранённой формы.</small></p>'+refresh+'<div class="balance-table">'+(rows.length?table(['Актив','Стоимость','Факт','Цель','Целевая стоимость','Отклонение от цели','Доступно, монет','Цена цели'],rows):'<p class="muted">Нет активов стоимостью от 1 USDT.</p>')+'</div>'+(visible.length<model.rows.length?'<p class="muted">Позиции дешевле 1 USDT скрыты в таблице, но учтены в расчётах.</p>':'')+notice)};
 }
 function htxActualRebalance(){
   const p=htxActualRebalanceParts();
-  return '<div id="htxRebalanceComparison">'+p.comparison+'</div>'+htxTopupCard()+card('История планов пополнения','<div id="savedPlanHistory">'+savedPlanHistoryBody()+'</div>')+'<div id="htxRebalanceDistribution">'+p.distribution+'</div>';
+  return '<div id="htxRebalanceComparison">'+p.comparison+'</div>'+htxTopupCard()+card('История планов пополнения','<div id="savedPlanHistory">'+savedPlanHistoryBody()+'</div>');
 }
 function refreshActualRebalance(){
-  const comparison=$('htxRebalanceComparison'),distribution=$('htxRebalanceDistribution');
-  if(!comparison||!distribution)return;
+  const comparison=$('htxRebalanceComparison');
+  if(!comparison)return;
   const scroll=comparison.querySelector('.scroll')?.scrollLeft??0;
   const parts=htxActualRebalanceParts();
-  comparison.innerHTML=parts.comparison;distribution.innerHTML=parts.distribution;
+  comparison.innerHTML=parts.comparison;
   const next=comparison.querySelector('.scroll');if(next)next.scrollLeft=scroll;
   refreshHtxTopup();
 }
