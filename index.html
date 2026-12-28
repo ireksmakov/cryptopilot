@@ -63,7 +63,24 @@
 .cp-tx-content form>button{width:100%;min-height:44px}
 .cp-tx-content .pnl-head{position:sticky;top:0;background:#fff;z-index:1;padding-bottom:8px}
 @media(max-width:480px){.cp-tx-content form .grid{grid-template-columns:minmax(0,1fr);gap:10px}.cp-tx-content input,.cp-tx-content select{font-size:16px}}
-</style></head><body><header><div><h1>CRYPTO<span style="color:#365eea">PILOT</span></h1><div class="right"><button id="rub" onclick="currency('RUB')">₽ RUB</button> <button id="usdt" onclick="currency('USDT')">₮ USDT</button></div></div></header><div id="serverStatus" role="status" hidden style="max-width:1180px;margin:10px auto;padding:10px 16px;background:#fff;border-radius:10px;color:#365eea"><span id="serverMessage"></span> <small id="statePollMessage" role="status"></small> <button id="serverReload" hidden onclick="loadServer()">Загрузить с сервера</button> <button id="serverExport" hidden onclick="exportPending()">Экспорт несохранённых данных</button> <button id="legacyExport" hidden onclick="exportLegacy()">Экспорт старой локальной копии</button></div><div id="marketStatus" role="status" hidden style="max-width:1180px;margin:10px auto;padding:10px 16px;background:#fff;border-radius:10px;color:#365eea"></div><main><nav id="nav"></nav><section id="view"></section></main><dialog id="pnlDialog" class="pnl-dialog" aria-labelledby="pnlTitle" onclick="if(event.target===this){const r=this.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)this.close()}"></dialog><dialog id="cpChartDialog" aria-labelledby="cpChartTitle"><div class="cp-chart-heading"><h2 id="cpChartTitle">График цены</h2><button type="button" onclick="closeCandleChart()" aria-label="Закрыть график">✕</button></div><div id="cpChartBody"></div></dialog><dialog id="cpTxDialog" aria-labelledby="cpTxTitle"></dialog><script>
+</style>
+<style>
+#htxRebalanceComparison .balance-table table {
+  width:100%;
+  min-width:0!important;
+  table-layout:auto;
+}
+#htxRebalanceComparison .balance-table th,
+#htxRebalanceComparison .balance-table td {
+  padding:12px 6px;
+  white-space:normal;
+}
+#htxRebalanceComparison .balance-table th:last-child,
+#htxRebalanceComparison .balance-table td:last-child {
+  text-align:right;
+}
+</style>
+</head><body><header><div><h1>CRYPTO<span style="color:#365eea">PILOT</span></h1><div class="right"><button id="rub" onclick="currency('RUB')">₽ RUB</button> <button id="usdt" onclick="currency('USDT')">₮ USDT</button></div></div></header><div id="serverStatus" role="status" hidden style="max-width:1180px;margin:10px auto;padding:10px 16px;background:#fff;border-radius:10px;color:#365eea"><span id="serverMessage"></span> <small id="statePollMessage" role="status"></small> <button id="serverReload" hidden onclick="loadServer()">Загрузить с сервера</button> <button id="serverExport" hidden onclick="exportPending()">Экспорт несохранённых данных</button> <button id="legacyExport" hidden onclick="exportLegacy()">Экспорт старой локальной копии</button></div><div id="marketStatus" role="status" hidden style="max-width:1180px;margin:10px auto;padding:10px 16px;background:#fff;border-radius:10px;color:#365eea"></div><main><nav id="nav"></nav><section id="view"></section></main><dialog id="pnlDialog" class="pnl-dialog" aria-labelledby="pnlTitle" onclick="if(event.target===this){const r=this.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)this.close()}"></dialog><dialog id="cpChartDialog" aria-labelledby="cpChartTitle"><div class="cp-chart-heading"><h2 id="cpChartTitle">График цены</h2><button type="button" onclick="closeCandleChart()" aria-label="Закрыть график">✕</button></div><div id="cpChartBody"></div></dialog><dialog id="cpTxDialog" aria-labelledby="cpTxTitle"></dialog><script>
 'use strict';
 const defaultCoins=['BTC','ETH','SOL','GRAM','ZRO','S','ARB','USDT'],colors=['#f7931a','#6875dd','#18b995','#39a9e9','#26384d','#d16eac','#4477b9','#26a17b'];
 const initial={currency:'USDT',targets:{BTC:70,ETH:15,SOL:5,GRAM:5,ZRO:5,S:0,ARB:0,USDT:0},fx:null,fx24:null,quotes:{},history:[],tx:[]};
@@ -599,16 +616,28 @@ function htxActualRebalanceParts(){
   const model=htxRebalanceModel(htxBalance.rows,s.targets,quote,factor);
   if(model.error)return {comparison:card(title,'<p class="notice">'+esc(model.error)+'</p>'+refresh+notice),distribution:''};
   // Display only: retain all rows in the model, totals, shares and planning.
-  const visible=model.rows.filter(x=>x.value>=factor);
-  const rows=visible.map(x=>[
-    coin(x.a),htxLiveNumber(x.value,'value'),htxLiveNumber(x.share,'share'),
-    esc(f(x.target,6))+'%'+(!x.assigned?' <small>(не задана)</small>':''),
-    htxLiveNumber(x.targetValue,'value'),
-    Math.abs(x.delta)<1e-10?'—':(x.delta>0?'Ниже цели на ':'Выше цели на ')+htxLiveNumber(Math.abs(x.delta),'value'),
-    compactBalance(x.available),
-    x.priced?'—': '<small>Нет актуальной цены</small>'
-  ]);
-  return {comparison:card(title,'<small>Рыночная стоимость HTX</small><div class="big">'+money(model.total)+'</div><p><small>Снимок баланса: '+esc(new Date(htxBalance.observed).toLocaleString('ru-RU'))+' · цели из сохранённых настроек, не из несохранённой формы.</small></p>'+refresh+'<div class="balance-table">'+(rows.length?table(['Актив','Стоимость','Факт','Цель','Целевая стоимость','Отклонение от цели','Доступно, монет','Цена цели'],rows):'<p class="muted">Нет активов стоимостью от 1 USDT.</p>')+'</div>'+(visible.length<model.rows.length?'<p class="muted">Позиции дешевле 1 USDT скрыты в таблице, но учтены в расчётах.</p>':'')+notice)};
+  const visible=model.rows.filter(x=>
+    x.value>=factor ||
+    (x.target>0 && !x.priced) ||
+    (Number.isFinite(x.delta) && x.delta>=factor)
+  );
+  const rows=visible.map(x=>{
+    const d=x.delta;
+    const valid=x.priced&&Number.isFinite(d);
+    const zero=valid&&Math.abs(d)<0.005;
+    const cls=d>0?'green':'red';
+    return [
+      coin(x.a),
+      !valid?'Нет цены':zero?'—':
+        '<span class="'+cls+'">'+
+        (d>0?'Купить':'Продать')+'</span>',
+      !valid||zero?'—':
+        '<span class="'+cls+'">'+
+        htxLiveNumber(Math.abs(d),'value')+
+        '</span>'
+    ];
+  });
+  return {comparison:card(title,'<small>Рыночная стоимость HTX</small><div class="big">'+money(model.total)+'</div><p><small>Снимок баланса: '+esc(new Date(htxBalance.observed).toLocaleString('ru-RU'))+' · цели из сохранённых настроек, не из несохранённой формы.</small></p>'+refresh+'<div class="balance-table">'+(rows.length?table(['Актив','Действие','Сумма'],rows):'<p class="muted">Нет позиций для отображения.</p>')+'</div>'+(visible.length<model.rows.length?'<p class="muted">Мелкие позиции скрыты, но учтены в расчётах. Необходимые покупки от 1 USDT показаны.</p>':'')+notice)};
 }
 function htxActualRebalance(){
   const p=htxActualRebalanceParts();
