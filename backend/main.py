@@ -11,6 +11,7 @@ from htx_private import spot_balances
 from htx_valuation import snapshot as official_htx_valuation, ValuationError
 from htx_candles import snapshot as htx_candle_snapshot, PERIODS
 from state_api import router as state_router, authorize, DSN
+from p2p_api import read_snapshot as p2p_purchase_snapshot
 
 app = FastAPI(title="CRYPTOPILOT", docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(state_router)
@@ -99,9 +100,16 @@ def historical_review_snapshot():
 def market_quotes(request: Request, response: Response,
                   history_asset: str | None = None, days: int = 30, balances: bool = False,
                   openings: bool = False, review: bool = False, valuation: bool = False,
-                  candle_asset: str | None = None):
+                  candle_asset: str | None = None, p2p: bool = False):
     authorize(request)
     response.headers["Cache-Control"] = "no-store"
+    if p2p:
+        if valuation or review or openings or balances or history_asset is not None or candle_asset is not None:
+            raise HTTPException(422, "Choose one market operation", headers={"Cache-Control":"no-store"})
+        try:
+            return p2p_purchase_snapshot(expected_sha="e23bd3df19a44906824ebc069dabeda705fa69e2806685d445cf309bd0907a79")
+        except (OSError, ValueError, TypeError, KeyError, ArithmeticError):
+            raise HTTPException(503, "P2P purchase journal unavailable", headers={"Cache-Control":"no-store"}) from None
     if candle_asset is not None:
         if valuation or review or openings or balances or history_asset is not None:
             raise HTTPException(422, "Choose one market operation")
