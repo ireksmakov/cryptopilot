@@ -937,6 +937,60 @@ function p2pDecimal(v){return typeof v==='string'&&/^[0-9]{1,30}(?:\.[0-9]{1,30}
 function p2pPositive(v){return p2pDecimal(v)&&/[1-9]/.test(v)}
 function p2pZero(v){return p2pDecimal(v)&&!/[1-9]/.test(v)}
 function validateP2p(d){
+    if(d&&d.source==='postgresql')return validateP2pDatabase(d);
+    return validateP2pArchive(d);
+}
+function validateP2pDatabase(d){
+    const t=d.summary,rows=d.orders;
+    if(d.exchange!=='HTX'||d.asset!=='USDT'||d.payment_currency!=='RUB')throw Error('Invalid P2P database source');
+    if(!t||!Array.isArray(rows)||!Number.isSafeInteger(t.purchase_count)||t.purchase_count!==rows.length)throw Error('Invalid P2P database totals');
+
+    const scaled=v=>{
+        if(!p2pDecimal(v))throw Error('Invalid decimal');
+        const [a,b='']=v.split('.');
+        return BigInt(a+b.padEnd(30,'0'));
+    };
+
+    let paid=0n,qty=0n,unknown=0;
+    const fees=new Map();
+
+    for(const r of rows){
+        if(!r||r.asset!=='USDT'||r.exchange!=='HTX'||r.payment_currency!=='RUB'||typeof r.purchase_date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(r.purchase_date)||!['paid_rub','quantity_usdt','order_price_rub'].every(k=>p2pPositive(r[k])))throw Error('Invalid P2P database order');
+
+        paid+=scaled(r.paid_rub);
+        qty+=scaled(r.quantity_usdt);
+
+        if(r.fee_known===true){
+            if(!p2pDecimal(r.fee_reported)||typeof r.fee_currency!=='string'||!r.fee_currency.trim())throw Error('Invalid P2P fee');
+            fees.set(r.fee_currency,(fees.get(r.fee_currency)||0n)+scaled(r.fee_reported));
+        }else if(r.fee_known===false){
+            unknown++;
+        }else{
+            throw Error('Invalid P2P fee status');
+        }
+    }
+
+    if(paid!==scaled(t.paid_rub)||qty!==scaled(t.order_quantity_usdt))throw Error('P2P database totals mismatch');
+
+    if(unknown!==t.unknown_fee_orders||t.fees_complete!==(unknown===0))throw Error('P2P fee totals mismatch');
+
+    if(!t.known_fees||typeof t.known_fees!=='object'||Array.isArray(t.known_fees))throw Error('Invalid fee summary');
+
+    const entries=Object.entries(t.known_fees);
+    if(entries.length!==fees.size||entries.some(([k,v])=>!fees.has(k)||fees.get(k)!==scaled(v)))throw Error('P2P fee currency mismatch');
+
+    if(qty===0n){
+        if(t.weighted_order_price_rub!==null)throw Error('Invalid empty average');
+    }else{
+        const avg6=paid*1000000n/qty;
+        const rem=paid*1000000n%qty;
+        const rounded=avg6+((rem*2n>qty||(rem*2n===qty&&avg6%2n===1n))?1n:0n);
+        if(rounded*10n**24n!==scaled(t.weighted_order_price_rub))throw Error('P2P average mismatch');
+    }
+
+    return d;
+}
+function validateP2pArchive(d){
     if(!d||d.format!=='cryptopilot.htx.p2p-purchases.v1'||d.exchange!=='HTX'||d.source!=='historical_archive'||d.sync_status!=='archive_only'||d.history_completeness!=='unverified'||d.date_basis!=='original_export'||d.net_receipt_verified!==false||!Number.isFinite(Date.parse(d.prepared_at)))throw Error('Invalid P2P source');
     const t=d.summary,rows=d.orders;
     if(!t||!Array.isArray(rows)||!Number.isSafeInteger(t.purchase_count)||t.purchase_count!==rows.length||rows.length<1||rows.length>1000||t.reported_zero_fee_count!==rows.length||!['paid_rub','order_quantity_usdt','weighted_order_price_rub'].every(k=>p2pPositive(t[k])))throw Error('Invalid P2P totals');
@@ -972,17 +1026,17 @@ async function loadP2p(){
 }
 function p2pCard(){
     const button='<button type="button" onclick="loadP2p()"'+(p2pBusy?' disabled':'')+'>'+(p2pBusy?'Загрузка…':'Обновить журнал')+'</button>';
-    const source='<p class="muted">Источник: сохранённая история HTX. Автосинхронизация P2P с биржей пока не подключена.</p>';
+    const source='<p class="muted">Источник: '+(p2pData?.source==='postgresql'?'PostgreSQL · HTX':'сохранённая история HTX')+'. Автосинхронизация P2P с биржей пока не подключена.</p>';
     const error=p2pError?'<p role="status" class="warn">'+(p2pData?'Обновление недоступно. Показан последний загруженный журнал.':'Журнал недоступен. Повторите загрузку.')+'</p>':'';
     if(!p2pData)return card('P2P · HTX',source+button+error+(p2pBusy?'<p role="status" class="muted">Загрузка покупок…</p>':''));
     const t=p2pData.summary;
     const totals='<div class="big">'+esc(p2pExact(t.paid_rub,2))+' ₽</div><p class="muted">Всего потрачено на покупку USDT</p><div class="grid">'+
       metric('Куплено по ордерам',esc(p2pExact(t.order_quantity_usdt))+' USDT')+
-      metric('Средняя цена 1 USDT',p2pPrice(t.weighted_order_price_rub))+
+      metric('Средняя цена 1 USDT',(t.weighted_order_price_rub===null?'—':p2pPrice(t.weighted_order_price_rub)))+
       metric('Покупок',esc(t.purchase_count))+
-      metric('Комиссия по архиву','0')+'</div>';
-    const rows=p2pData.orders.map(r=>[coin('USDT'),esc(r.purchase_date.split('-').reverse().join('.')),esc(p2pExact(r.paid_rub,2))+' ₽',esc(p2pExact(r.order_price_rub))+' ₽',esc(p2pExact(r.fee_reported)),esc(p2pExact(r.quantity_usdt))+' USDT']);
-    return card('P2P · HTX',totals+source+button+error)+card('Покупки USDT за рубли','<div class="htx-review-table">'+table(['Актив','Дата покупки','Оплачено, RUB','Цена 1 USDT, RUB','Комиссия','Количество USDT'],rows)+'</div><p class="muted">Средняя цена = общая сумма в рублях / количество USDT по ордерам. Комиссии указаны как в архиве; валюта комиссии и чистое зачисление не подтверждены. Даты — из исходной выгрузки. Журнал не изменяет баланс и P&amp;L.</p>');
+      metric('Комиссия',p2pData.source==='postgresql'?(esc(Object.entries(t.known_fees).map(([k,v])=>p2pExact(v)+' '+k).join(', ')||'')+(t.fees_complete?(Object.keys(t.known_fees).length?'':'—'):(Object.keys(t.known_fees).length?'; ':'')+'Не подтверждена')):'0 (по архиву)')+'</div>';
+    const rows=p2pData.orders.map(r=>[coin('USDT'),esc(r.purchase_date.split('-').reverse().join('.')),esc(p2pExact(r.paid_rub,2))+' ₽',esc(p2pExact(r.order_price_rub))+' ₽',(p2pData.source==='postgresql'?(r.fee_known?esc(p2pExact(r.fee_reported)+' '+r.fee_currency):'Не подтверждена'):esc(p2pExact(r.fee_reported))),esc(p2pExact(r.quantity_usdt))+' USDT']);
+    return card('P2P · HTX',totals+source+button+error)+card('Покупки USDT за рубли','<div class="htx-review-table">'+table(['Актив','Дата покупки','Оплачено, RUB','Цена 1 USDT, RUB','Комиссия','Количество USDT'],rows)+'</div><p class="muted">Средняя цена = общая сумма в рублях / количество USDT по ордерам. Комиссии учитываются отдельно по валютам при наличии подтверждённых данных. Неизвестные комиссии не считаются нулевыми. Чистое зачисление не подтверждено. Журнал не изменяет баланс и P&amp;L.</p>');
 }
 
 let htxReviewData=null,htxReviewBusy=false,htxReviewError=false;
